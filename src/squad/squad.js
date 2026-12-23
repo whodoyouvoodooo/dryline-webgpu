@@ -33,6 +33,10 @@ export class Squad {
     for (const b of this.boxes) if (b.max[1] > 0.12 && b.min[1] < 1.87 && x > b.min[0] - 0.36 && x < b.max[0] + 0.36 && z > b.min[2] - 0.36 && z < b.max[2] + 0.36) return false;
     for (const { mesh: { position: p, scale: s } } of this.range.plates) if (Math.abs(z - p.z) < 0.52 && Math.abs(x - p.x) < s.x * 0.5 + 0.38) return false; return true;
   };
+  // Nobody walks into you: closer than an arm they are eased back, unless there is a wall behind them.
+  #apart(u, dt) { const x = u.p[0] - this.eyes[0], z = u.p[2] - this.eyes[2], d = Math.hypot(x, z), near = 0.62; if (d >= near || u.reflex?.fall) return; const s = Math.min(near - d, dt * 7), k = d > 0.02 ? 1 / d : 0, a = u.p[0] + (k ? x * k : 0) * s, b = u.p[2] + (k ? z * k : -1) * s; if (this.#free(a, b)) { u.p[0] = a; u.p[2] = b; } }
+  // Somebody so close that a ray from the eyes starts inside them.
+  touching(r, o, d) { if (this.team.rest || !this.on || !r?.ready || r.rest || !r.hp || Math.hypot(r.p[0] - o.x, r.p[2] - o.z) > 0.8) return null; const c = r.parts.find((q) => q[5] === 'Spine2') ?? r.parts[0]; return c ? { agent: r, t: 0.3, head: false, part: c[5], dir: d.clone(), p: new THREE.Vector3(c[0], c[1], c[2]) } : null; }
   // The first of them along a ray: which, where and what part.
   contact(o, d, far = 150) {
     if (this.team.rest || !this.on) return null; let best = null;
@@ -115,7 +119,7 @@ export class Squad {
   }
   // Their boots, so that somebody coming round the side can be heard.
   #tread(r, dt) { r.trod += Math.hypot(r.v[0], r.v[2]) * dt; if (r.trod < 1.25) return; r.trod = 0; const d = dist(r.p, this.eyes); if (d < 22) this.#ear('step', [r.p[0], 0.2, r.p[2]], 0.3 * (1 - 0.6 * r.walk.low), 0.88 + r.id * 0.05 + rnd() * 0.08); }
-  heard() { const o = this.eyes; for (const r of this.units) { if (!r.active) r.noise = 1.4 + rnd(); const m = r.mind; if (dist(r.p, o) >= 25 || !m || r.rest || !r.hp || !r.active) continue; if (m.lost > 0.2) Object.assign(m, { trick: 0, last: pos(o[0] + rnd() * 2 - 1, o[2] + rnd() * 2 - 1), plan: 0, age: 0 }); if (m.lost < 0.15) m.pressure += 0.22; } }
+  heard(far = 25) { const o = this.eyes; for (const r of this.units) { if (!r.active) r.noise = 1.4 + rnd(); const m = r.mind; if (dist(r.p, o) >= far || !m || r.rest || !r.hp || !r.active) continue; if (m.lost > 0.2) Object.assign(m, { trick: 0, last: pos(o[0] + rnd() * 2 - 1, o[2] + rnd() * 2 - 1), plan: 0, age: 0 }); if (m.lost < 0.15) m.pressure += 0.22; } }
 
   // Where to go next, for a second or so.
   #choose(r, seen) {
@@ -167,7 +171,7 @@ export class Squad {
     this.#lure(dt); t.subtitle -= dt; const thick = this.smoke.step(dt, this.eyes, camera);
     if (t.rest) { t.rest -= dt; t.hurt -= dt; if (t.rest <= 0) { this.reset(); return 0; } } else if (t.live) this.#coordinate(dt);
     for (const u of this.units) { u.aiming = Math.max(0, (u.aiming || 0) - dt); if (!u.ready || !u.hp || t.rest) continue;
-      if (!u.active && u.id) { u.patrol += dt; const x = u.home[0] + Math.sin(u.patrol * 0.52) * (this.#doctrine() === 'WIDE' ? 4.6 : 2.4); u.v[0] = 0; if (this.#free(x, u.p[2])) { const s = clamp(x - u.p[0], -dt * 1.5, dt * 1.5); u.v[0] = s / Math.max(dt, 0.001); u.p[0] += s; } } this.#think(u, dt); this.#glance(u, dt); this.#tread(u, dt); }
+      if (!u.active && u.id) { u.patrol += dt; const x = u.home[0] + Math.sin(u.patrol * 0.52) * (this.#doctrine() === 'WIDE' ? 4.6 : 2.4); u.v[0] = 0; if (this.#free(x, u.p[2])) { const s = clamp(x - u.p[0], -dt * 1.5, dt * 1.5); u.v[0] = s / Math.max(dt, 0.001); u.p[0] += s; } } this.#think(u, dt); this.#apart(u, dt); this.#glance(u, dt); this.#tread(u, dt); }
     if (!t.live && t.brief > 0 && this.book.drills) { t.brief -= dt; t.briefing = `Next drill: ${this.units[this.book.veteran].name} leads, ${{ WIDE: 'wide patrols', SPACE: 'keeping distance', LOW: 'low profile', STANDARD: 'rotating lead' }[this.#doctrine()]}`; } return thick;
   }
   // The bodies. Far or idle ones move less often; one that is falling moves every frame.

@@ -12,7 +12,7 @@ export class Trigger {
   #reload(k, more = false) {
     const c = this.guns.rack[k].clips; this.firstInsert = !more; this.check = 0; this.shell = k === 9 || k === 46 || k === 50;
     const [, , secs] = this.shell ? c.reload_loop || c.reload : (this.left && c.reload_short) || c.reload;
-    this.load = this.reloadTime = this.shell ? (k === 9 ? 0.52 : k === 50 ? 0.65 : 0.74) : Math.min(4.5, secs * (this.left ? 0.68 : 0.78));
+    this.load = this.reloadTime = (this.guns.kitOf(k).load ?? 1) * (this.shell ? (k === 9 ? 0.52 : k === 50 ? 0.65 : 0.74) : Math.min(4.5, secs * (this.left ? 0.68 : 0.78)));
     
   }
 
@@ -49,13 +49,14 @@ export class Trigger {
       if (this.live >= 0) this.ammo[this.live] = this.left;
       this.live = g.current; this.left = this.ammo[this.live]; Object.assign(this, { travel: 0, burst: 0, pitch: 0, yaw: 0, heat: 0, age: 8, load: 0, check: 0, draw: 0.43 * g.kit[this.live][9], wait: 0.24 }); 
     }
-    const k = this.live, a = g.kit[k], clips = g.rack[k].clips, pistol = sidearm(k);
+    const k = this.live, a = g.kitOf(k), clips = g.rack[k].clips, pistol = sidearm(k);
     this.draw = Math.max(0, this.draw - dt); this.wait -= dt; this.hit -= dt; this.age += dt; this.spread *= Math.exp(-dt * 7); this.heat = Math.max(0, this.heat - dt * 2.25);
     if (this.age > (pistol ? 0.062 : Math.min(0.18, a[3] + 0.032))) { const k2 = pistol ? 420 : 190, n = Math.ceil(dt * 200), h = dt / n; for (let j = 0; j < n; j++) { this.pv += (-k2 * this.pitch - 1.35 * Math.sqrt(k2) * this.pv) * h; this.pitch += this.pv * h; } this.yaw *= Math.exp(-dt * (pistol ? 26 : 14)); if (this.age > 0.31) this.burst = 0; } else this.pv = 0; // comes back a touch too far, then settles
     this.recoil *= Math.exp(-dt * 21);
     this.check = Math.max(0, this.check - dt);
     if (inp.inspect && this.draw <= 0) this.check = this.check > 0 ? 0 : clips.lookat01[2];
     if (inp.aim || inp.fire || this.load > 0) this.check = 0;
+    if (this.left > a[2]) this.left = a[2]; // a smaller magazine than before
     if (inp.press) this.held = 0.155; else this.held -= dt;
     this.buffer = inp.fire || this.held > 0 ? 0.19 : Math.max(0, this.buffer - dt);
     if (this.load > 0) {
@@ -70,7 +71,7 @@ export class Trigger {
     this.#sprint(dt, inp, running, player); this.run += (Number(running) - this.run) * (1 - Math.exp(-dt * (running ? 11 : 18))); if (running) this.check = 0;
     if ((this.held > 0 || (inp.fire && a[1] === 'AUTO')) && this.left && this.load <= 0 && this.wait <= 0 && this.draw < 0.16 && this.run < 0.29 && g.wanted === k) {
       this.held = 0; this.check = this.draw = 0; this.left--; this.wait = (k === 6 ? 0.108 : a[3]) + Math.max(-dt * 0.88, this.wait); this.age = 0;
-      this.hooks.shot({ pellets: shotgun(k) ? 9 : 1, spread: (1 - this.zoom) * (0.002 + 0.011 * this.move + 0.014 * this.spread), left: !!clips.left && this.left % 2 === 1, burst: this.burst + 1, power: a[4], zoom: this.zoom, last: this.left === 0 });
+      this.hooks.shot({ pellets: shotgun(k) ? 9 : 1, spread: (a.hip ?? 1) * (1 - this.zoom) * (0.002 + 0.011 * this.move + 0.014 * this.spread), left: !!clips.left && this.left % 2 === 1, burst: this.burst + 1, power: a[4], zoom: this.zoom, last: this.left === 0 });
       const kick = a[4] * (w.low > 0.45 ? 0.76 : 1) * (1 - 0.32 * this.zoom), limit = a[4] * 6; this.heat = Math.min(1, this.heat + 0.28); this.burst++;
       this.pitch = Math.min(limit, this.pitch + kick * (0.35 + 0.53 * this.heat) * (1 - this.pitch / limit));
       this.yaw = this.yaw * 0.83 + kick * (Math.sin(this.burst * 0.91 + k * 1.71) * 0.22 + (Math.random() - 0.5) * 0.045);

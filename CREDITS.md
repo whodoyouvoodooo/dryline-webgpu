@@ -16,6 +16,7 @@ so don't publish, upload or sell this folder or a build of it without checking e
   Daniel Holden's retarget: <https://github.com/orangeduck/100style-retarget>.
 - Changes to both: trimmed, smoothed, mirrored and packed into `public/data/motion.bin` by `tools/mocap.py`, whose features and contacts
   follow `generate_database.py` from Motion-Matching (MIT). Because it contains LAFAN1, `motion.bin` can't be shared or used commercially.
+- The kick, punches and lunge in `public/data/melee.bin` are cut from LAFAN1's fight takes (Daniel Holden's re-solved version) by `tools/melee.py`, on LAFAN1's terms.
 - `src/retarget.js` and `src/footik.js` come from `motion-matching-web`, extended for crouching and sliding.
 
 ## Character
@@ -41,6 +42,8 @@ so don't publish, upload or sell this folder or a build of it without checking e
 - Weapon models, textures, animations, recoil tables, gun sounds and muzzle/smoke sprites: the **ARC9 COD2019** pack for Garry's Mod
   (original files supplied by the project's owner). Individual authors weren't recorded there. The art and sound come from
   **Call of Duty: Modern Warfare (2019)**, © Activision / Infinity Ward, so none of it may be redistributed.
+- Attachments in `public/guns/att/`: models and textures from the **Modern Warfare II (2022)** attachment library supplied by the project's owner, © Activision / Infinity Ward,
+  so they may not be redistributed either. The idea of fitting parts per slot, and what they trade, follows `fittings.js` in **Dryline** (Spawn game-24). The sight glass, marks, mounting and hand poses are new here.
 - Gloves: from an AKM first-person model by **BarcodeGames** (Sketchfab), refitted to the character's hands by `tools/gloves.py`.
 - The spring layer in `src/guns/handling.js` is ported from `ViewModelMotion.ts` in the **notsrike** project.
 - Modern Warfare screenshots in `reference/mw2019/` were only looked at while tuning light, framing and wear. Nothing in the game is made from them.

@@ -166,7 +166,7 @@ export class Body {
     const vel = busy ? [0, 0] : [v[0] / s / rate, v[2] / s / rate];
     this.acc += Math.min(dt, 0.1) * rate;
     while (this.acc >= 1 / 60) { mm.keep(); mm.update(1 / 60, { vel, camYaw: look.yaw, strafe: facing && !player.sprinting, run: true, tag: kind, idle: !!lively && player.ground && sp < 0.12 && kind === 1 && w.low < 0.1 && !busy }); this.acc -= 1 / 60; const ago = this.acc / rate; mm.follow([(player.p[0] - v[0] * ago) / s, (player.p[2] - v[2] * ago) / s], vel); } // where the player was at that step, not where this frame ends
-    const R = this.retarget; R.groundOffset = player.p[1]; R.apply(mm.between(this.acc * 60, [player.p[0] / s, 0, player.p[2] / s]));
+    const R = this.retarget; R.groundOffset = player.p[1]; R.apply(mm.between(this.acc * 60, [player.p[0] / s, 0, player.p[2] / s])); const strike = !!this.strikes?.over(this, player, look.yaw, this.seen);
     const hips = this.B('Hips'), F = this.feet, held = F.capture(), low = w.low, fp = w.floorPose, fwd = turnY(look.yaw + Math.PI), slide = w.glide || 0;
     hips.updateMatrixWorld(true);
     const hp = wp(hips); if (lively) { runDrive(this, dt, player, look, facing, held, hp, sp); sideStep(this, dt, player, look, facing, held, hp, sp, fwd); }
@@ -178,20 +178,20 @@ export class Body {
     const air = !player.ground && !fp; this.air = THREE.MathUtils.damp(this.air || 0, air ? 1 : 0, 12, dt);
     if (air) held.forEach((h, i) => { const l = (i ? 0.2 : 0.1) * this.air; h.heel.y += l; h.toe.y += l * 0.7; });
     F.groundOffset = player.p[1]; F.air = air; F.groundAt = (x, z) => player.floorAt(x, z, player.p[1] + 0.33); F.slopeAlign = 0;
-    if (fp < 0.5) { const i = mm.frameIndex * this.db.ncontacts, c = this.db.contacts; F.apply(air || slide > 0.3 || (this.sideBlend ?? 0) > 0.035 ? [0, 0] : [c[i], c[i + 1]], dt); } else F.resetContacts();
+    if (fp < 0.5) { const i = mm.frameIndex * this.db.ncontacts, c = this.db.contacts; F.apply(strike || air || slide > 0.3 || (this.sideBlend ?? 0) > 0.035 ? [0, 0] : [c[i], c[i + 1]], dt); } else F.resetContacts();
     legs(this, player);
   }
 
   // Chest, neck and head come round to where the player looks. Leaves this.eye.
   aim(dt, look, w) {
     const B = this.B, R = this.rest, fp = w.floorPose; this.t += dt; this.armed = THREE.MathUtils.damp(this.armed, w.armed, 8, dt);
-    const drive = (this.driveRun || 0) * (1 - w.zoom), base = turnY(look.yaw + Math.PI), blade = 0.05 + 0.45 * this.armed * (1 - 0.35 * fp) - drive * (0.19 + 0.18 * w.run + 0.092 * (this.swingRun || 0)), sit = w.sit || 0, up = 0.09 + 0.28 * w.low * (1 - sit) + 0.14 * w.run + drive * (0.105 + 0.048 * w.run + 0.2 * (w.high || 0)), lean = THREE.MathUtils.lerp(up + sit * (-0.36 + 0.2 * w.zoom - up), w.back ? -0.62 : 1.13 + 0.12 * (w.dip || 0), fp);
+    const drive = (this.driveRun || 0) * (1 - w.zoom), base = turnY(look.yaw + Math.PI), blade = (w.twist || 0) + 0.05 + 0.45 * this.armed * (1 - 0.35 * fp) - drive * (0.19 + 0.18 * w.run + 0.092 * (this.swingRun || 0)), sit = w.sit || 0, up = 0.09 + 0.28 * w.low * (1 - sit) + 0.14 * w.run + drive * (0.105 + 0.048 * w.run + 0.2 * (w.high || 0)), lean = THREE.MathUtils.lerp(up + sit * (-0.36 + 0.2 * w.zoom - up), w.back ? -0.62 : 1.13 + 0.12 * (w.dip || 0), fp);
     const goal = base.clone().multiply(turnY(-blade)).multiply(turnX(-look.pitch * (w.box ? 0.78 : 0.5) * (1 - fp) + lean + (0.008 + 0.016 * (w.tired || 0)) * Math.sin(this.breath = (this.breath || 0) + dt * (1.7 + 4 * (w.tired || 0))))), inv = goal.clone().invert();
     [['Spine', 0.34], ['Spine1', 0.5], ['Spine2', 1]].forEach(([n, f]) => {
       const b = B(n), top = B('Spine2'), now = wq(top).multiply(R.Spine2.q.clone().invert()), sway = Q().slerp(inv.clone().multiply(now), 0.2 * (1 - w.zoom)), D = goal.clone().multiply(sway).multiply(now.invert());
       if (D.w < 0) D.set(-D.x, -D.y, -D.z, -D.w);
-      setWorld(b, Q().slerp(D, f * (w.box ? 1 : this.armed)).multiply(wq(b)));
-    });
+      setWorld(b, Q().slerp(D, f * (w.box ? 1 - 0.88 * (w.own || 0) : this.armed)).multiply(wq(b)));
+    }); if (w.own > 0.01) { const s = B('Spine1'), a = V(1, 0, 0).applyQuaternion(base); setWorld(s, Q().setFromAxisAngle(a, -look.pitch * 0.5 * w.own).multiply(wq(s))); } // a recorded strike keeps its own back, bent to where the player looks
     const face = turnY(look.yaw + Math.PI + (w.gaze || 0)).multiply(turnX(-look.pitch * 0.92)), free = 1 - this.armed;
     // hands free: the head still looks where the player looks, as far as a neck goes
     const chest = V(0, 0, 1).applyQuaternion(wq(B('Spine2')).multiply(R.Spine2.q.clone().invert())), off = Math.atan2(Math.sin(look.yaw + Math.PI - Math.atan2(chest.x, chest.z)), Math.cos(look.yaw + Math.PI - Math.atan2(chest.x, chest.z)));

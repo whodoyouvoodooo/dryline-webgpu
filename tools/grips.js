@@ -88,6 +88,7 @@ export function fit(G, k, other, x0) { // with x0: only measure that grip
   // the gun as it stands, in metres
   const tris = [], ix = g.mesh.geometry.index.array, pos = g.mesh.geometry.attributes.position, si = g.mesh.geometry.attributes.skinIndex, cache = new Map(), vert = (i) => { let v = cache.get(i); if (!v) { const m = g.bones[si.getX(i)].matrix; v = V().fromBufferAttribute(pos, i).applyMatrix4(m).multiplyScalar(INCH); v.gone = Math.abs(m.determinant()) < 1e-6; cache.set(i, v); } return v; };
   for (let i = 0; i < ix.length; i += 3) { const a = vert(ix[i]); if (!a.gone) tris.push(a, vert(ix[i + 1]), vert(ix[i + 2])); }
+  for (const e of Object.values(g.att ?? {})) for (const o of e.meshes) if (Array.isArray(o.material)) { const m = g.bones[e.bone].matrix.clone().multiply(o.matrix), p = o.geometry.attributes.position, l = o.geometry.index.array, v = Array.from({ length: p.count }, (_, i) => V().fromBufferAttribute(p, i).applyMatrix4(m).multiplyScalar(INCH)); if (o.name !== 'spare') for (const r of o.geometry.groups) for (let i = r.start; i < r.start + r.count; i++) tris.push(v[l[i]]); } // whatever is fitted to it
   // free air: behind the back of the hand
   const back = S.palm[0].clone().applyQuaternion(body.rest[A.s + 'Hand'].q.clone().invert()).negate(), seeds = []; for (let i = 0; i < S.out.length; i++) if (S.out[i].main === 0 && S.out[i].pad < -0.5) for (const d of [0.012, 0.025]) seeds.push(V(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).add(back.clone().transformDirection(world[0]).multiplyScalar(d)));
   const phiAt = field(tris, seeds, box, other ?? []);
@@ -158,6 +159,23 @@ export function fitGun(G) {
 
 // How the baked grips lie on the gun in hand now (test/grips.mjs).
 export function check(G) {
-  const guns = G.guns, g = guns.grips?.[guns.now.i], keep = guns.grips; guns.grips = null; guns.animate('idle', 0, 1); guns.root.updateMatrixWorld(true);
-  const right = fit(G, 1, null, g.right), left = fit(G, 0, guns.now.info.clips.left ? null : right.flesh, g.left).after; guns.grips = keep; return { left, right: right.after };
+  const guns = G.guns, g = guns.grips?.[guns.now.i], keep = guns.grips, e = guns.now.att?.grip, hold = e && guns.attach.holds[guns.attach.id[e.k]], own = hold?.fit; if (hold) hold.fit = null; guns.grips = null; // a fitted grip has its own angles guns.animate('idle', 0, 1); guns.root.updateMatrixWorld(true);
+  const right = fit(G, 1, null, g.right), left = fit(G, 0, guns.now.info.clips.left ? null : right.flesh, own ?? g.left).after; guns.grips = keep; if (hold) hold.fit = own; return { left, right: right.after };
+}
+
+// How the left hand holds each fitted grip, as joints in the grip's own space (x to the muzzle, y up, z right, inches) and the
+// same 26 small angles. Upright grips get a fist with the palm to the right, slanted ones the hand of the pack's own mount point.
+export async function fitHolds(G, only) {
+  const { guns } = G, { attach } = guns, g = guns.now, out = {}, M = (r) => M4().set(...r.flat(), 0, 0, 0, 1), h = g.hands[0], from = M(attach.guns[g.i].tag_ik_loc_le.m).invert(), at = (v) => v.clone().applyMatrix4(from);
+  const own = { wrist: at(h.joint), sleeve: at(h.wrist), elbow: at(h.elbow), fingers: h.fingers.map((f) => f.pts.map(at)) }, stub = attach.parts[attach.id.indexOf('gripverts1')].hand, keep = guns.grips;
+  for (let k = 0; k < attach.parts.length; k++) {
+    const p = attach.parts[k], id = attach.id[k]; if (p.slot !== 'grip' || (only && !only.includes(id))) continue; const post = !/ang/.test(id), H = M(post ? stub : p.hand), f = own.fingers.map((l) => l.map((v) => v.clone()));
+    if (post) { const mid = (p.box[0][0] + p.box[1][0]) / 2; H.elements[12] += mid - 1; H.elements[13] = p.box[0][1] < -3.8 ? -2.15 : -1.8; // the hand sits right under the rail
+      f.forEach((l, n) => { const L = [1, 2, 3].map((j) => l[j].distanceTo(l[j - 1])), a = n < 4 ? [48, 128, 190] : [100, 62, 22]; // the thumb goes round behind and forward along the other side
+        for (let j = 1; j < 4; j++) { const t = (a[j - 1] * Math.PI) / 180; l[j].copy(l[j - 1]).add(V(Math.cos(t), n < 4 ? 0 : -0.12, -Math.sin(t)).multiplyScalar(L[j - 1])); } }); }
+    const place = (v) => v.clone().applyMatrix4(H).toArray().map((x) => +x.toFixed(3)), hold = (attach.holds[id] = { wrist: place(own.wrist), sleeve: place(own.sleeve), elbow: place(own.elbow), fingers: f.map((l) => l.map(place)), fit: null });
+    for (const s of ['optic', 'muzzle', 'laser', 'mag']) attach.set(g.i, s, -1); attach.set(g.i, 'grip', k); await guns.dress(g.i); guns.grips = null; guns.animate('idle', 0, 1); g.ease = [1, 1]; guns.root.updateMatrixWorld(true);
+    const right = fit(G, 1), left = fit(G, 0, right.flesh); hold.fit = left.x; out[id] = hold; hold.told = [left.before, left.after];
+  }
+  guns.grips = keep; return out;
 }

@@ -3,6 +3,14 @@
 A shooting range with one full body for first and third person. First person is the same body with the camera at its eyes;
 there is no separate viewmodel. Needs Chrome or Edge with WebGPU.
 
+First time, with [Node.js](https://nodejs.org) 20 or newer and Git installed:
+
+    git clone https://github.com/whodoyouvoodooo/dryline-webgpu.git
+    cd dryline-webgpu
+    npm install
+
+After that:
+
     npm start
 
 | Key | |
@@ -12,7 +20,7 @@ there is no separate viewmodel. Needs Chrome or Edge with WebGPU.
 | C | Crouch, or slide while sprinting. Press again or jump to come out early, hold to end up crouched |
 | X | Dive the way you are moving. Hold X or C to stay down |
 | H | Hands free, fists up: put the gun away or bring it back (R or another gun also brings it back) |
-| K, middle mouse | Punch. With hands free a click punches too, and quick ones chain jab, cross and hook |
+| K, middle mouse | Strike with the stock, or punch when holding a pistol. With hands free a click punches too, and quick ones chain jab, cross or hook, a lunging left and a kick |
 | T, Y | Smoke and a decoy, one of each per squad fight |
 | J (hold) | Aim with help: partial, lock-on or free, set in the Tab list |
 | N, M | Training lab, and the drill records |
@@ -21,12 +29,22 @@ there is no separate viewmodel. Needs Chrome or Edge with WebGPU.
 | V | First person, third person, over the shoulder, from above |
 | Mouse | Fire, aim |
 | R, F | Reload, inspect |
-| Q E, wheel, Tab | Change gun, or pick from all 67. The Tab list also has six sliders for how moving feels |
+| Q E, wheel, Tab | Change gun, or pick from all 67 and fit attachments to the one in hand. The Tab list also has six sliders for how moving feels |
 | 1 to 6 | Clothed, section, muscle, organs, skeleton, x-ray |
 | O | Anatomy studio: drag to turn, wheel to zoom, W S for height |
 
 A controller works too: sticks to move and look, triggers to fire and aim (with help), A jump, B crouch, X reload, Y inspect, bumpers for guns,
 left stick in for always sprint, right stick in to dive, up for the view, down hands or gun, left gloves, right walk or run, Back studio, Start gun list. In a squad fight down throws smoke and right a decoy.
+
+## Attachments
+
+Tab opens the list; the gun in hand is at the top with up to five places: sight, muzzle, grip, laser and magazine. There are 44 parts for 53 of the guns
+(not the minigun, the launchers, the crossbow or the pairs of pistols), each gun offers what fits it, and what you choose is remembered per gun.
+
+- **Sights**, 13 from 1.3x to 8x. You aim through the real glass: the mark lies where the shot goes, wherever the eye is, and the gun's own sights come off.
+- **Muzzle**, 9. A suppressor hides the flash, has its own sound and the squad hears it from 7 metres instead of 25. Brakes and hiders trade recoil, flash and aiming speed; the breacher hits harder with the stock.
+- **Grips**, 6. The left hand really holds each one.
+- **Lasers**, 4, with a dot where they point. **Magazines and drums**, 12, up to twice the rounds and slower to load.
 
 ## The squad
 
@@ -46,6 +64,9 @@ Guns lift out of the way of walls, and after a tactical sprint the breathing sho
 - `src/body.js` the character: retargeting, foot IK, aiming, both hands on the gun, anatomy layers.
 - `src/guns/gun.js` weapon bundles. Their hidden hand bones steer the body's own arms and fingers, so every original reload plays on the full body.
 - `src/guns/finish.js` the gun materials: the pack's original colour, normal and roughness/metal maps (KTX2), plus baked shade in crevices, smudges and a barrel that glows when hot, edges rubbed bare, and highlights that widen instead of sparkling.
+- `src/guns/attach.js` the attachments: what each does (`DOES`, at the top), where it sits, the glass and its marks, and how the gun lies when aiming through it. `bench.js` is the panel, `laser.js` the dot.
+- `tools/attachments.py` makes `public/guns/att/` from the attachment pack and finds each gun's rails (`python tools/attachments.py guns` redoes only the guns). `node tools/bake-holds.mjs`, with the game running, fits the left hand to the grips.
+- `src/melee.js` whole-body strikes from recorded motion, `public/data/melee.bin`, made by `tools/melee.py`.
 - `src/guns/handling.js` weight and recoil: the gun trails the view, never stands quite still, and kicks mostly backwards; camera shake, gun kick and where the shots go are three separate things.
 - `src/squad/` the squad. `squad.js` is what they see, decide and say; `orders.js` the trained choice between advancing and holding; `figure.js` the light bodies (one shared copy, three levels of detail, own skeletons); `puppet.js`, `reflex.js`, `footwork.js` the active ragdoll; `smoke.js`, `hud.js`.
 - `tools/bake-squad.mjs` makes those bodies from the full one, `public/models/squad.bin`. With the game running: `node tools/bake-squad.mjs`.
@@ -67,8 +88,8 @@ Address options: `?hands` starts hands free, `?bare` without gloves, `?view=thir
 
 The first start after a change to the shaders takes a few seconds longer while the browser compiles them.
 
-`npm test`, with the game running, checks frame rate, all 67 guns, how the hands lie on six guns, hands free, the legs over jumps and ledges, a whole squad fight, slides, dives and sprints, cover, near misses and walls, the views with controller and assisted aim, and GPU search against CPU search.
+`npm test`, with the game running, checks frame rate, all 67 guns, how the hands lie on six guns, hands free, the legs over jumps and ledges, a whole squad fight, slides, dives and sprints, cover, near misses and walls, the views with controller and assisted aim, every blow on the squad, 53 guns with a full set of attachments, and GPU search against CPU search.
 `node test/motion.mjs` compares the old and new motion sets.
 
-Not ported from the original: attachments and scopes, grenades, weapon skins, and rocket explosions (launchers fire like rifles). From game-45: the phone's touch buttons and the grey mannequin layer.
+Not ported from the original: grenades, weapon skins, and rocket explosions (launchers fire like rifles). From game-45: the phone's touch buttons and the grey mannequin layer.
 See `CREDITS.md` before sharing anything.

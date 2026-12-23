@@ -63,7 +63,8 @@ export class Player {
     if (skidding) { // holds its speed at first, then the floor wins; leaning steers it a little
       const u = 1 - h.slide / this.slideFor, go = this.push * tune * (1 - 0.7 * u * u), [dx, dz] = this.skid, lean = -s * dx - c * dz > 0 ? r * dt * 1.1 * (1 - 0.5 * u) : 0, nx = dx - dz * lean, nz = dz + dx * lean, n = Math.hypot(nx, nz); this.skid = [nx / n, nz / n]; x = this.skid[0] * go; z = this.skid[1] * go;
     }
-    const e = 1 - Math.exp(-dt * (skidding ? 27 : this.ground ? (k.free ? 12 : 16) : 6.8)); v[0] += (x - v[0]) * e; v[2] += (z - v[2]) * e;
+    if ((this.rush = (this.rush || 0) - dt) > 0) { x = x * 0.4 + this.toward[0]; z = z * 0.4 + this.toward[1]; } // the step into a blow
+    const e = 1 - Math.exp(-dt * (skidding || this.rush > 0 ? 27 : this.ground ? (k.free ? 12 : 16) : 6.8)); v[0] += (x - v[0]) * e; v[2] += (z - v[2]) * e;
     const down = this.ground ? 0 : -v[1]; this.#move(dt);
     if (down > 3 && this.ground) { this.dip = Math.min(1, down * 0.094); say('step', 0.3, 0.78); }
     h.dip = this.dip; h.vy = this.ground ? 0 : v[1];

@@ -3,6 +3,8 @@
 import * as THREE from 'three/webgpu';
 const { damp, clamp } = THREE.MathUtils;
 
+// The stock strike: drawn back, and out. Turns in radians, places in inches.
+export const BUTT = [{ pitch: 0.1, yaw: -0.2, roll: -0.15, x: 1, y: -0.5, z: -3 }, { pitch: 0.2, yaw: 1.1, roll: 0.35, x: -2, y: 1, z: 6 }];
 export class Feel {
   constructor() { this.tune = { crouch: 1, sprint: 1, jump: 1 }; this.wall = this.duress = 0; Object.assign(this, { knee: 0, rate: 0, fx: 0, flow: 0, bank: 0, drive: 0, surge: 0, plant: 0, foot: 0, head: 0, speed: 0, tuck: 0, vy: 0, lift: 0, jolt: 0, over: 0, rush: 0, low: false }); }
 
@@ -44,13 +46,17 @@ export class Feel {
     // Sliding cants the gun over and lets it chatter; a dive throws both arms out ahead.
     const sk = this.skim * (1 - f.zoom) ** 2, fl = (this.air || 0) * (1 - f.zoom) ** 2, buzz = Math.sin(performance.now() * 0.061) * sk; p.roll -= 0.3 * sk; p.x -= 1.1 * sk; p.y -= 0.55 * sk - 0.05 * buzz; p.z -= 0.9 * sk; p.yaw += 0.05 * sk; p.pitch += 0.05 * sk + 0.004 * buzz; p.z += 2.3 * fl; p.y -= 0.5 * fl; p.roll -= 0.24 * fl; p.pitch += 0.07 * fl;
     const t = this.tuck * this.amount, lag = this.head * this.amount; p.roll -= t * (0.19 - 0.11 * h); p.x -= t * (0.52 - 0.29 * h); p.z += t * (0.68 - 0.46 * h); p.y += lag * 5 + t * (0.39 - 0.6 * h); p.pitch += lag * 0.56 + t * (0.078 - 0.13 * h);
+    if (fists.kind === 'butt' && fists.guard > 0) { // the stock comes round: muzzle back over the left shoulder, then the butt goes out and across, and home
+      const t = fists.t, ease = (x) => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); }, a = ease(t / 0.1) * (1 - ease((t - 0.1) / 0.09)), b = ease((t - 0.08) / 0.11) * (1 - ease((t - 0.27) / 0.33)); this.butt = b;
+const [w, o] = BUTT; for (const k in w) p[k] += w[k] * a + o[k] * b; return 0;
+    }
     const g = fists.guard; p.x += g * 3; p.y -= g * 4 + fists.jab * 2; p.pitch -= g * 0.26; p.roll += g * 0.21; return pair ? 0 : Math.min(1, h * 1.45);
   }
 
   // What the head does: turn, position along the view, and lens.
   view(f, fists) {
-    const r = this.rush, swing = Math.sin(f.phase - 0.42);
-    return { pitch: this.jolt, roll: (fists.cross ? -1 : 1) * (0.036 * fists.jab - 0.016 * fists.coil) - this.fx * (1 - f.zoom) * (0.0016 * this.rate + 0.021 * this.bank * this.knee) + r * (-0.042 * this.bank + 0.009 * swing - 0.023 * this.surge),
+    const r = this.rush, swing = Math.sin(f.phase - 0.42), kick = fists.kind === 'kick' && fists.t < fists.blow.all ? Math.sin(Math.PI * Math.min(1, fists.t / fists.blow.all)) : 0;
+    return { pitch: this.jolt - 0.13 * kick, roll: 0.05 * kick + (fists.cross ? -1 : 1) * (0.036 * fists.jab - 0.016 * fists.coil) - this.fx * (1 - f.zoom) * (0.0016 * this.rate + 0.021 * this.bank * this.knee) + r * (-0.042 * this.bank + 0.009 * swing - 0.023 * this.surge),
       ahead: 0.044 * fists.jab - 0.015 * fists.coil, up: r * (0.009 * Math.sin(f.phase * 2 - 0.85) - 0.012 * this.plant - 0.047 * this.surge), side: r * 0.013 * swing, wide: r * (0.045 + 0.09 * this.surge + 0.03 * (f.high || 0) + 0.03 * this.skim) };
   }
 }

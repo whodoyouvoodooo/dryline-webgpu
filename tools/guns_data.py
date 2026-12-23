@@ -81,7 +81,7 @@ for i,info in enumerate(rack):
         m=re.search(rf'SWEP\.{k}\s*=\s*"([^"]+)"',t)
         if m:e[k]=m[1].split('/')[-1].replace('.mdl','')
     snd={}
-    for k,key in(('fire','ShootSound'),('layer','LayerSound'),('far','DistantShootSound'),('inside','LayerSoundIndoor'),('aim','EnterSightsSound'),('unaim','ExitSightsSound'),('mag','DropMagazineSounds'),('case','ShellSounds'),('press','TriggerDownSound')):
+    for k,key in(('fire','ShootSound'),('layer','LayerSound'),('far','DistantShootSound'),('inside','LayerSoundIndoor'),('quiet','ShootSoundSilenced'),('quietlayer','LayerSoundSilenced'),('quietfar','DistantShootSoundSilenced'),('aim','EnterSightsSound'),('unaim','ExitSightsSound'),('mag','DropMagazineSounds'),('case','ShellSounds'),('press','TriggerDownSound')):
         m=re.search(rf'SWEP\.{key}\s*=\s*',t)
         if not m:continue
         r=t[m.end():m.end()+400];r=block(t,m.end()) if r.startswith('{') else r.split('\n')[0];q=re.match(r'ARC9\.(\w+)',r)
@@ -109,7 +109,7 @@ for i,e in out.items():               # a pair is two of the single pistol
         o=next(x for k,x in out.items() if k<37 and rack[k]['name']==rack[i]['name'])
         for k,v in o.items():e.setdefault(k,v)
         for k,v in o['sound'].items():e['sound'].setdefault(k,v)
-print(len(out),'guns with data;',note);print('cues',sum(bool(e['cue']) for e in out.values()),'camera',sum(bool(e['camera']) for e in out.values()),'fire',sum('fire' in e['sound'] for e in out.values()),'layer',sum('layer' in e['sound'] for e in out.values()),'far',sum('far' in e['sound'] for e in out.values()),'case',sum('case' in e['sound'] for e in out.values()))
+print('suppressed',sum('quiet' in e['sound'] for e in out.values()),'without',[(i,rack[i]['name']) for i,e in out.items() if 'quiet' not in e['sound']]);print(len(out),'guns with data;',note);print('cues',sum(bool(e['cue']) for e in out.values()),'camera',sum(bool(e['camera']) for e in out.values()),'fire',sum('fire' in e['sound'] for e in out.values()),'layer',sum('layer' in e['sound'] for e in out.values()),'far',sum('far' in e['sound'] for e in out.values()),'case',sum('case' in e['sound'] for e in out.values()))
 print('no fire sound:',[(i,rack[i]['name']) for i,e in out.items() if 'fire' not in e['sound']],'no reload cue',[(i,rack[i]['name']) for i,e in out.items() if 'reload' not in e['cue']]);print('missing files',len(miss),list(miss)[:6])
 print(collections.Counter(e.get('MuzzleParticle') for e in out.values()));print(collections.Counter(e.get('ShellModel') for e in out.values()))
 extra=[f for f in files if re.search(r'shared/weapmvmt/(small|medium|large)/',f)];use|=set(extra);out['move']={k:sorted(f for f in extra if f'/{k}/' in f) for k in('small','medium','large')};print({k:len(v) for k,v in out['move'].items()},extra[:3])

@@ -40,18 +40,18 @@ export class GunSound {
   // Two at a time, the shot itself first, so that a gun's models never wait in line behind the sounds of the one before it.
   #load(l) { for (const f of l ?? []) if (!jobs.has(f) && !this.queue.includes(f)) this.queue.push(f); while (this.busy < 2 && this.queue.length) this.#next(); }
   async #next() { this.busy++; const f = this.queue.shift(); await fetchBuf(f, `/guns/snd/${f}.ogg`); this.busy--; this.#load(); }
-  equip(i, kind = this.kind) {
-    this.i = i; this.kind = kind; const d = this.data[i]; this.d = d; this.queue = []; this.busy ??= 0; if (!d || !ctx) return; for (const s of Object.values(d.sound)) this.#load(s.files); for (const c of Object.values(d.cue)) this.#load(c.map((x) => x[1]));
+  equip(i, kind = this.kind, quiet = !!this.quiet) {
+    this.i = i; this.quiet = quiet; this.kind = kind; const d = this.data[i]; this.d = d; this.queue = []; this.busy ??= 0; if (!d || !ctx) return; for (const [n, s] of Object.entries(d.sound)) if (quiet ? !/^(fire|layer|far)$/.test(n) || !d.sound.quiet : !/^quiet/.test(n)) this.#load(s.files); for (const c of Object.values(d.cue)) this.#load(c.map((x) => x[1]));
     this.size = kind === 'pistol' || kind === 'smg' ? 'small' : kind === 'rifle' || kind === 'shotgun' ? 'medium' : 'large'; this.#load(this.data.move[this.size]);
   }
   // space: { near: metres to the closest wall, side: -1 left to 1 right, roof: true under one }
   shot(space, last) {
     if (!ctx || !this.d) return; const s = this.d.sound, k = this.kind, t = ctx.currentTime, one = (x, o = {}) => x && play(any(x.files), { rate: span(x.pitch.map((v) => 1 + (v - 1) * 0.35)), ...o, gain: (o.gain ?? 0.5) * Math.min(1, x.gain) });
-    one(s.fire, { gain: 0.62 });
-    const [hz, len, loud] = BODY[k] ?? BODY.rifle, o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(hz * 1.9, t); o.frequency.exponentialRampToValueAtTime(hz * 0.55, t + len); g.gain.setValueAtTime(loud * 0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.02);
-    one(s.layer, { gain: 0.5 / (1 + space.near * 0.09), delay: Math.min(0.12, (2 * space.near) / 343), pan: space.side * 0.6 });
+    const hush = this.quiet && s.quiet; one(hush ? s.quiet : s.fire, { gain: hush ? 0.5 : 0.62 }); // a suppressor has its own recordings
+    const [hz, len, loud] = BODY[k] ?? BODY.rifle, o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(hz * 1.9, t); o.frequency.exponentialRampToValueAtTime(hz * 0.55, t + len); g.gain.setValueAtTime(loud * (this.quiet ? 0.2 : 0.7), t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(out); o.start(t); o.stop(t + len + 0.02);
+    one(hush ? s.quietlayer : s.layer, { gain: 0.5 / (1 + space.near * 0.09), delay: Math.min(0.12, (2 * space.near) / 343), pan: space.side * 0.6 });
     if (this.tail && t - this.tailAt < 0.6) { const p = this.tail.g.gain; p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); p.linearRampToValueAtTime(0, t + 0.09); } // one tail at a time, from the last shot
-    this.tail = one(space.roof ? s.inside : s.far, { gain: space.roof ? 0.5 : 0.4, delay: 0.015 }); this.tailAt = t; if (last) play('click', { gain: 0.16, rate: 1.7, delay: 0.05 });
+    this.tail = one(hush ? s.quietfar : space.roof ? s.inside : s.far, { gain: hush ? 0.26 : space.roof ? 0.5 : 0.4, delay: 0.015 }); this.tailAt = t; if (last) play('click', { gain: 0.16, rate: 1.7, delay: 0.05 });
   }
   // Plays whatever lies between the last moment of this clip and now.
   follow(clip, at, secs, pace = 1) {
