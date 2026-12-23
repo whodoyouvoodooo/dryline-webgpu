@@ -1,0 +1,2 @@
+import { writeFileSync } from 'node:fs'; import { boot } from '../test/boot.mjs';
+export default async (a) => { const { run } = await boot(a), r = await run(`return (await import('/tools/squad.js')).bake(G)`); if (!r?.file) return console.log('FAILED', r); writeFileSync('public/models/squad.bin', Buffer.from(r.file, 'base64')); console.log(r.parts.join('\n'), '\n' + r.bytes, 'bytes,', r.bones, 'bones\n' + r.report.join('\n')); };

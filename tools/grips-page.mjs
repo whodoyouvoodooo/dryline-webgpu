@@ -1,0 +1,3 @@
+import { boot } from '../test/boot.mjs';
+export default async (a) => { const { run } = await boot(a); await run(`window.fitter=await import('/tools/grips.js')`);
+  for (const i of process.env.GUNS.split(',')) console.log(await run(`const t0=performance.now();G.guns.equip(${i});for(let j=0;j<4000&&G.guns.now?.i!==${i};j++)await new Promise(r=>setTimeout(r,5));if(G.guns.now?.i!==${i})return 'ERROR gun ${i} did not load';G.trigger.draw=0;G.frame(1/60);G.frame(1/60);const t=performance.now(),r=fitter.fitGun(G);return 'GRIP '+JSON.stringify({i:${i},name:G.guns.kit[${i}][0],load:Math.round(t-t0),ms:Math.round(performance.now()-t),...r})`)); };

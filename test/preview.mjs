@@ -1,0 +1,1 @@
+export default async a=>{for(let i=0;i<60&&!await a.eval('window.ready');i++)await a.nap(700);console.log(a.t(),'webgpu',await a.eval('window.isGPU'),await a.eval('JSON.stringify(window.names)'));await a.shot('')}

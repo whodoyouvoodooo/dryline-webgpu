@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf8"><style>body{margin:0;background:#111;overflow:hidden}</style><script type="module">
+import * as THREE from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const r=new THREE.WebGPURenderer({antialias:true});await r.init();window.isGPU=!!r.backend.isWebGPUBackend;
+r.setSize(innerWidth,innerHeight);r.toneMapping=THREE.AgXToneMapping;r.toneMappingExposure=1.3;document.body.append(r.domElement);
+const s=new THREE.Scene();s.background=new THREE.Color(0x15181d);const p=new THREE.PMREMGenerator(r);s.environment=p.fromScene(new RoomEnvironment(),.04).texture;s.environmentIntensity=.7;
+const l=new THREE.DirectionalLight(0xfff0e0,3);l.position.set(-2,3,4);s.add(l);
+const k=new KTX2Loader().setTranscoderPath('/basis/').detectSupport(r);const g=new GLTFLoader().setKTX2Loader(k).setMeshoptDecoder(MeshoptDecoder);
+const [a,b]=await Promise.all([g.loadAsync('/models/petite.glb'),g.loadAsync('/models/anatomy.glb')]);
+window.names={petite:[],anatomy:[]};
+const show={muscle:/Muscle|Compression|Eyes|Hands|Legs/,organ:/Heart|Liver|Lung|Digest|Gall|Renal|Diaph|Brain|Vertebrae|Pelvis|Hands|Legs|Arter|Vein/,bone:/Cranium|Hands|Legs|Pelvis|Thorax|Vertebrae/};
+const {clone}=await import('three/addons/utils/SkeletonUtils.js');
+a.scene.traverse(o=>{if(o.isMesh){names.petite.push(o.name+' | '+o.material.name);o.frustumCulled=false;if(/teeth/i.test(o.name))o.visible=false;delete o.geometry.morphAttributes.position;o.geometry.morphAttributes={}}});a.scene.position.x=-1.5;s.add(a.scene);
+let x=-.5;for(const q of Object.values(show)){const c=clone(b.scene);c.traverse(o=>{if(o.isMesh){o.visible=q.test(o.name);o.frustumCulled=false}});c.position.x=x;x+=1;s.add(c)}
+b.scene.traverse(o=>o.isMesh&&names.anatomy.push(o.name+' | '+o.material.name));
+const c=new THREE.PerspectiveCamera(26,innerWidth/innerHeight,.05,50);c.position.set(0,.95,4.5);c.lookAt(0,.88,0);
+r.setAnimationLoop(()=>r.render(s,c));setTimeout(()=>window.ready=true,2500);
+</script>

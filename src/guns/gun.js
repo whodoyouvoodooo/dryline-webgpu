@@ -1,0 +1,233 @@
+// Weapon in hand. The bundles (geometry, animation rows) and the framing maths are
+// from the Dryline FPS (game-24: viewmodel.js, trigger.js; models from its ARC9 pack). There they drew
+// a camera-only viewmodel. Here the same gun is a real object in the world, placed in front of the
+// body's eyes, and its hand bones are read out so the body's own arms can hold it.
+import * as THREE from 'three/webgpu';
+import { finish, looks, release, start, hot } from './finish.js';
+import { alignment, serviceFrame } from './tables.js';
+
+const ALONE = new URLSearchParams(globalThis.location?.search ?? '').has('alone'); // tests: don't fetch the guns next to this one
+const SHAPE = new URLSearchParams(globalThis.location?.search ?? '').has('shape'); // tools/bake-grips.mjs: no textures
+
+export const INCH = 0.0254;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const V = (...a) => new THREE.Vector3(...a);
+export const sidearm = (i) => i === 6 || i === 7 || (i >= 32 && i <= 43);
+
+export class Guns {
+  static async load(table, renderer, env) { const [grips] = await Promise.all([fetch('/guns/grips.json').then((r) => (r.ok ? r.json() : null)).catch(() => null), start(renderer)]), g = new Guns(table, env); g.grips = grips; return g; }
+  constructor(table, env) {
+    this.env = env; this.rack = table.rack; this.kit = table.kit;
+    this.root = new THREE.Group(); this.root.matrixAutoUpdate = false; this.root.name = 'gun';
+    this.nursery = new THREE.Group(); this.nursery.matrixAutoUpdate = false; this.nursery.matrix.makeScale(1e-5, 1e-5, 1e-5); this.queue = []; this.cache = new Map(); this.current = -1; this.wanted = -1; this.now = null;
+  }
+
+  // A gun met for the first time costs the renderer some 200 ms of shader work. The neighbours are prepared ahead, a part a
+  // frame, by drawing them too small to see.
+  warm() {
+    const b = this.queue[0]; if (!b) return; if (b === this.now || !this.cache.has(b.i)) { this.queue.shift(); if (b.all) b.mesh.geometry.groups = b.all; this.nursery.remove(b.holder); return; }
+    if (!b.all) { b.all = b.mesh.geometry.groups; b.part = 0; this.nursery.add(b.holder); }
+    if (b.part < b.all.length) b.mesh.geometry.groups = [b.all[b.part++]]; else { b.mesh.geometry.groups = b.all; this.nursery.remove(b.holder); this.queue.shift(); }
+  }
+
+  async #bundle(i) {
+    if (!this.cache.has(i)) this.cache.set(i, this.#build(i).catch((e) => { this.cache.delete(i); throw e; }));
+    return this.cache.get(i);
+  }
+
+  async #build(i) {
+    const info = this.rack[i], all = looks(i), used = [...new Set(all.runs.map((r) => r[2]))], look = { materials: used.map((k) => all.materials[k]), runs: all.runs.map(([a, c, k]) => [a, c, used.indexOf(k)]) }, get = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}. Run: python tools/guns_hd.py`); return r.arrayBuffer(); };
+    const [zip, exact, coats] = await Promise.all([get(`/guns/${info.file}`), get(`/guns/hd/${String(i).padStart(2, '0')}.bin`), Promise.all(look.materials.map((e) => (SHAPE ? { m: new THREE.MeshBasicNodeMaterial(), files: [] } : finish(e, this.env))))]);
+    const dv = new DataView(zip), at = 30 + dv.getUint16(26, true) + dv.getUint16(28, true), raw = new Uint32Array(zip.slice(at, at + dv.getUint32(18, true))); // a stored zip; the first file holds mesh and animation
+    const f = new Float32Array(raw.buffer), n = info.vertices, nb = info.stride / 3;
+    const pos = new Float32Array(n * 3), tex = new Float32Array(exact, 0, n * 2), nor = new Int16Array(exact, n * 8, n * 4), tan = new Int16Array(exact, n * 16, n * 4), open = new Float32Array(n);
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), hand = new Uint8Array(n);
+    const handBones = new Map();
+    for (let v = 0; v < n; v++) {
+      const o = v * 6, b = raw[o + 3] >>> 24;
+      pos.set([f[o], f[o + 1], f[o + 2]], v * 3);
+      open[v] = nor[v * 4 + 3] / 32767; if (tan[v * 4 + 3] >= 0) tan[v * 4 + 3] = 32767;
+      si[v * 4] = b; sw[v * 4] = 1;
+      if (raw[o + 5] & 0x8000) { hand[v] = 1; if (!handBones.has(b)) handBones.set(b, []); handBones.get(b).push(v); }
+    }
+    const first = n * 6, coatOf = new Uint8Array(n), index = look.materials.map(() => []), g = new THREE.BufferGeometry();
+    for (const [a, c, k] of look.runs) coatOf.fill(k, a, a + c);
+    for (let k = 0; k < info.count; k += 3) { const a = raw[first + k]; if (!hand[a]) index[coatOf[a]].push(a, raw[first + k + 1], raw[first + k + 2]); }
+    let at0 = 0; index.forEach((l, k) => { g.addGroup(at0, l.length, k); at0 += l.length; });
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true)); g.setAttribute('open', new THREE.BufferAttribute(open, 1));
+    g.setAttribute('tangent', new THREE.BufferAttribute(tan, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(tex, 2));
+    g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(index.flat()), 1));
+    const bones = Array.from({ length: nb }, () => { const b = new THREE.Bone(); b.matrixAutoUpdate = false; return b; });
+    const mesh = new THREE.SkinnedMesh(g, coats.map((c) => c.m)); mesh.name = `gun ${info.name}`;
+    const holder = new THREE.Group(); holder.add(...bones, mesh);
+    mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+    mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
+    return { info, i, holder, looks: coats.map((c) => c.look), files: coats.flatMap((c) => c.files), bones, mesh, nb, rows: f, row0: first + info.count, ...this.#parts(raw, pos, hand, n, nb), hands: this.#hands(handBones, pos) };
+  }
+
+  // The pack parks spare rounds and magazines beside the gun, out of the old camera's sight. Out in the
+  // world they would hang in the air, so each part is only drawn along the bore
+  // (sights, stock, bolt), beside the main part, or near a hand.
+  #parts(raw, pos, hand, n, nb) {
+    const box = Array.from({ length: nb }, () => new THREE.Box3()), count = new Array(nb).fill(0), v = V();
+    for (let i = 0; i < n; i++) if (!hand[i]) { const b = raw[i * 6 + 3] >>> 24; box[b].expandByPoint(v.fromArray(pos, i * 3)); count[b]++; }
+    const parts = box.flatMap((b, i) => (count[i] ? [{ b: i, c: b.getCenter(V()) }] : []));
+    const main = parts.reduce((m, p) => { const s = box[p.b].getSize(V()).length(); return s > m.s ? { b: p.b, s } : m; }, { s: -1 }).b;
+    return { parts: parts.filter((p) => p.b !== main), main, body: box[main].clone().expandByScalar(3.5) };
+  }
+
+  #stow(g) {
+    const inv = g.bones[g.main].matrix.clone().invert(), hands = g.hands.map((h) => h.fingers[1].pts[0].clone().applyMatrix4(g.bones[h.hand].matrix)); let hid = 0;
+    for (const { b, c } of g.parts) {
+      const m = g.bones[b].matrix, p = c.clone().applyMatrix4(m), pair = g.info.clips.left;
+      const h = p.clone().applyMatrix4(inv), f = g.info.flash;
+      if (pair || g.body.containsPoint(h) || (Math.abs(h.x - f[0]) < 1.5 && h.y > f[1] - 3.4 && h.y < f[1] + 3.4 && h.z > -6 && h.z < f[2] + 4) || hands.some((h) => h.distanceTo(p) < 5.5)) continue;
+      m.makeScale(0, 0, 0); hid++;
+    }
+    g.stowed = hid;
+  }
+
+  // Rest joints of the bundle's two hands, from the little glove tubes skinned to each bone:
+  // hand, forearm, then index, middle, ring, little, thumb as tip, middle, base. Same in all 67 guns.
+  #hands(groups, pos) {
+    const ids = [...groups.keys()].sort((a, b) => a - b), at = (v) => V(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+    const mean = (l) => l.reduce((s, v) => s.add(at(v)), V()).divideScalar(l.length);
+    const ends = (b, from) => { // both ends of a tube, nearer to `from` first
+      const l = groups.get(b), c = mean(l); let axis = V(), far = 0;
+      for (const v of l) { const d = at(v).sub(c), k = d.length(); if (k > far) { far = k; axis.copy(d); } }
+      for (let k = 0; k < 8; k++) { const s = V(); for (const v of l) { const d = at(v).sub(c); s.addScaledVector(d, d.dot(axis)); } axis = s.normalize(); }
+      const t = l.map((v) => [at(v).sub(c).dot(axis), v]).sort((x, y) => x[0] - y[0]), n = Math.max(4, l.length >> 2);
+      const e = [mean(t.slice(0, n).map((x) => x[1])), mean(t.slice(-n).map((x) => x[1]))];
+      return e[0].distanceTo(from) < e[1].distanceTo(from) ? e : e.reverse();
+    };
+    return [0, 17].map((o) => {
+      const hand = ids[o], arm = ids[o + 1], c = mean(groups.get(hand)), [wrist, elbow] = ends(arm, c);
+      const fingers = [0, 1, 2, 3, 4].map((k) => {
+        const [tip, mid, base] = [0, 1, 2].map((s) => ids[o + 2 + k * 3 + s]);
+        const b = ends(base, c), m = ends(mid, b[1]), t = ends(tip, m[1]);
+        return { bones: [base, mid, tip], pts: [b[0], b[1].add(m[0]).multiplyScalar(0.5), m[1].add(t[0]).multiplyScalar(0.5), t[1]] };
+      });
+      // The forearm piece starts half way up the sleeve. The wrist itself is where the glove is 8.5 to 10.5 cm behind the knuckles.
+      const K = fingers[1].pts[0].clone().add(fingers[2].pts[0]).multiplyScalar(0.5), ring = groups.get(hand).map(at).filter((v) => { const d = v.distanceTo(K) * INCH; return d > 0.085 && d < 0.105 && v.distanceTo(wrist) < K.distanceTo(wrist); }), joint = new THREE.Box3().setFromPoints(ring).getCenter(V()).multiplyScalar(0.5).add(ring.reduce((s, v) => s.add(v), V()).divideScalar(ring.length).multiplyScalar(0.5));
+      return { hand, arm, wrist, elbow, joint, fingers };
+    });
+  }
+
+  equip(i) {
+    if (this.wanted === i) return;
+    this.wanted = i;
+    this.#bundle(i).then((b) => {
+      if (this.wanted !== i) return;
+      if (b.all) b.mesh.geometry.groups = b.all; this.root.clear(); this.root.add(b.holder); this.now = b; this.current = i; hot.value.set(b.info.flash[0], b.info.flash[1], b.info.flash[2]);
+      if (!ALONE) for (const d of [1, -1]) this.#bundle((i + d + this.rack.length) % this.rack.length).then((x) => { if (!x.all && !this.queue.includes(x)) this.queue.push(x); }, () => {});
+      for (const [k, job] of this.cache) if (Math.min((k - i + 67) % 67, (i - k + 67) % 67) > 2) { // keep neighbours only
+        this.cache.delete(k); job.then((x) => { x.mesh.geometry.dispose(); for (const m of x.mesh.material) m.dispose(); release(x.files); }, () => {});
+      }
+    }).catch((e) => { console.error('gun', i, e); this.wanted = this.current; });
+  }
+
+  // Bone matrices for this instant: two neighbouring rows of the clip, mixed, then eased from rest by `blend`.
+  animate(clip, phase, blend) {
+    const g = this.now; if (!g) return;
+    const c = g.info.clips[clip] || g.info.clips.idle, t = c[0] + clamp(phase, 0, 0.99999) * (c[1] - 1), a = Math.floor(t), k = t - a, n = g.nb * 12;
+    const A = g.row0 + a * n, B = k > 0 ? A + n : A, r = g.rows;
+    for (let b = 0; b < g.nb; b++) {
+      const e = g.bones[b].matrix.elements;
+      for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
+        const o = b * 12 + row * 4 + col, id = row === col ? 1 : 0;
+        e[col * 4 + row] = id + (r[A + o] * (1 - k) + r[B + o] * k - id) * blend;
+      }
+      e[3] = e[7] = e[11] = 0; e[15] = 1;
+    }
+    this.#stow(g);
+  }
+
+  // `eye`: matrix of the body's eyes (x right, y up, -z forward). p: x, y, z, roll, pitch, yaw in the
+  // pack's inches; pull: meters back toward the chest, for shorter arms.
+  place(eye, p, pull) {
+    const rot = (a, x, y) => [Math.cos(a) * x - Math.sin(a) * y, Math.sin(a) * x + Math.cos(a) * y];
+    const turn = (x, y, z) => { const s = rot(p.roll, x, y), t = rot(-p.pitch, s[1], z), h = rot(-p.yaw, s[0], t[1]); return [h[0], t[0], h[1]]; };
+    const X = turn(-1, 0, 0), Y = turn(0, 1, 0), Z = turn(0, 0, 1), O = turn(0, 0, -10), s = INCH;
+    const m = new THREE.Matrix4().set(
+      X[0] * s, Y[0] * s, Z[0] * s, (O[0] + p.x) * s,
+      X[1] * s, Y[1] * s, Z[1] * s, (O[1] + p.y) * s,
+      -X[2] * s, -Y[2] * s, -Z[2] * s, -(O[2] + 10 + p.z) * s + pull,
+      0, 0, 0, 1);
+    this.root.matrix.multiplyMatrices(eye, m);
+    this.root.updateMatrixWorld(true);
+  }
+
+  // World-space joints of one hand (0 left, 1 right).
+  hand(k) {
+    const g = this.now; if (!g) return null;
+    const h = g.hands[k], W = this.root.matrixWorld, p = (v, b) => v.clone().applyMatrix4(g.bones[b].matrix).applyMatrix4(W);
+    return { wrist: p(h.joint, h.hand), sleeve: p(h.wrist, h.arm), elbow: p(h.elbow, h.arm), fingers: h.fingers.map(({ bones, pts }) => [p(pts[0], bones[0]), p(pts[1], bones[1]), p(pts[2], bones[2]), p(pts[3], bones[2])]) };
+  }
+
+  // The small fit of one hand on this gun, and how much of it counts now: all of it while the hand sits where it does at
+  // rest, on the gun or on its main part, and none once it has moved an inch and a half away. `settle` eases that over a
+  // tenth of a second, so a quick hand never snaps from one pose to the other.
+  fit(k) { const g = this.now, x = this.grips?.[g?.i]?.[k ? 'right' : 'left']; if (!x) return null; const w = g.ease?.[k] ?? this.#resting(k); return w > 0.001 ? { x, w } : null; }
+  settle(dt) { const g = this.now; if (g && this.grips) g.ease = [0, 1].map((k) => { const to = this.#resting(k); return g.ease ? THREE.MathUtils.damp(g.ease[k], to, 22, dt) : to; }); }
+  #resting(k) {
+    const g = this.now, h = g.hands[k], M = g.bones[h.hand].matrix, main = g.bones[g.main].matrix;
+    if (!g.home) { const keep = g.bones.map((b) => b.matrix.clone()); this.animate('idle', 0, 1); g.home = g.hands.map((h) => [g.bones[h.hand].matrix.clone(), g.bones[g.main].matrix.clone().invert().multiply(g.bones[h.hand].matrix)]); g.bones.forEach((b, i) => b.matrix.copy(keep[i])); }
+    const away = (now, then) => { const p = h.fingers[1].pts[0], w = h.joint; return Math.max(p.clone().applyMatrix4(now).distanceTo(p.clone().applyMatrix4(then)), w.clone().applyMatrix4(now).distanceTo(w.clone().applyMatrix4(then))); };
+    const d = Math.min(away(M, g.home[k][0]), away(main.clone().invert().multiply(M), g.home[k][1])); return 1 - THREE.MathUtils.smoothstep(d, 0.35, 1.6);
+  }
+
+  muzzle(left) {
+    const f = this.now?.info.flash; if (!f) return null;
+    return V(left ? -f[0] : f[0], f[1], f[2] + 1).applyMatrix4(this.root.matrixWorld);
+  }
+  get along() { return V(0, 0, 1).transformDirection(this.root.matrixWorld); }
+
+  // The ejection port, turned like the gun (x right, z back), in metres.
+  port(left) {
+    const g = this.now; if (!g) return null; const f = g.info.flash, l = looks(g.i), p = l.brass ? V(...l.brass).applyMatrix4(g.bones[l.bone].matrix) : V(f[0], f[1] + 0.3, f[2] * 0.4); if (left) p.x = -p.x;
+    p.applyMatrix4(this.root.matrixWorld); const z = this.along.negate(), y = V(0, 1, 0).transformDirection(this.root.matrixWorld), x = y.clone().cross(z).normalize(); return new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z).setPosition(p);
+  }
+}
+
+// Where a gun of each class rests at the hip, against the old camera's framing: nearer, higher, turned in towards the middle.
+export const POSE = {
+  rifle: { x: 0.35, y: 0.75, z: -0.6, yaw: -0.035, pitch: 0.012 }, smg: { x: 0.35, y: 0.7, z: -0.3, yaw: -0.035, pitch: 0.012 }, pistol: { x: 0.5, y: 0.75, z: 0.2, yaw: -0.03, pitch: 0.01 }, marksman: { x: 0.35, y: 0.65, z: -0.5, yaw: -0.03, pitch: 0.01 },
+  shotgun: { x: 0.35, y: 0.7, z: -0.4, yaw: -0.03, pitch: 0.012 }, lmg: { x: 0.4, y: 0.45, z: -0.3, yaw: -0.03, pitch: 0.01 }, launcher: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 },
+};
+
+// Where the gun sits this frame. Port of trigger.js's frame handler, without the attachment cases.
+export class Framing {
+  frame(s, dt, now) {
+    const { i, info, kit: a, f, walk, hold: h, pose: q } = s, clips = info.clips, z = f.zoom, hip = 1 - z, run = f.run * hip, low = walk.low;
+    let clip = 'idle', at = 0, blend = 1;
+    if (f.draw > 0) { clip = clips.draw_short ? 'draw_short' : 'draw'; at = 1 - f.draw / (0.43 * a[9]); }
+    else if (f.load > 0) { clip = f.shell && clips.reload_loop ? 'reload_loop' : f.left && clips.reload_short ? 'reload_short' : 'reload'; at = 1 - f.load / f.reloadTime; }
+    else if (f.check > 0) { clip = 'lookat01'; at = 1 - f.check / clips.lookat01[2]; }
+    else if (f.age < clips.shoot1[2]) { clip = clips.left && f.left % 2 ? 'left' : 'shoot1'; at = f.age / clips.shoot1[2]; blend = (1 - z * 0.83) * Math.min(1, (1 - at) * 6); if (i < 6 || i === 12 || i === 13) blend *= Math.exp(-Math.max(0, f.age - 0.05) * 15); }
+    const sight = alignment[i] || info.aim || [info.flash[0], -info.flash[1] - 1.98, 0, 0];
+    if (z > 0.001) blend *= 1 - z;
+    const move = f.move * hip, ease = (u) => { const v = clamp(u, 0, 1); return v * v * (3 - 2 * v); };
+    const cycle = Math.cos(f.phase), lift = Math.sin(f.phase * 2);
+    const pistol = sidearm(i), pair = !!clips.left;
+    const dip = walk.dip * hip, slide = walk.glide || 0, view = clip === 'lookat01' ? Math.min(1, at * 4, (1 - at) * 4) : 0, clear = i >= 15 ? ease(view * 1.65) : 0;
+    const x = (i === 63 || i === 65 || i === 66 ? 3.9 * z : 0) + (pair ? -1 : 0) - view * 1.53 + 1.06 * hip + sight[0] * z + cycle * move * (0.19 + run * 0.49) - run * 0.54;
+    const y = view * 0.99 + (i === 6 ? 0.36 : i === 14 ? 0.49 : -1.39) * hip + sight[1] * z + lift * move * (0.095 + run * 0.24) - 0.58 * run - dip * 0.96 - clamp(walk.vy * 0.04, -0.24, 0.3) * hip;
+    const back = 1.7 + clear * 4.1 - z * 1.78 + run * 1.75;
+    const fr = serviceFrame[i], enter = f.shell && !f.firstInsert ? 1 : ease(at * (f.shell ? 3.6 : 4.2)), leave = f.shell && f.left + 1 < a[2] ? 1 : ease((1 - at) * (f.shell ? 3.8 : 4.5));
+    const reach = f.load > 0 ? enter * leave : 0, belt = i >= 55 && i <= 60 && i !== 57;
+    const up = fr ? fr[1] : i === 64 ? 3.9 : i === 50 ? 2.85 : i === 46 ? 2.35 : belt ? 1.5 : pair ? 0.45 : i >= 63 ? 0.65 : 1.38;
+    const side = fr ? fr[0] : pair ? 0 : i === 50 ? 2.6 : i === 46 ? 0.3 : i === 64 ? 0.8 : belt ? 2.6 : 1.06;
+    const out = fr ? fr[2] : i === 64 ? 5.6 : f.shell ? 3.6 : belt ? 4.2 : pair ? 0 : 1.75;
+    return {
+      clip, at, blend, zoom: z,
+      x: h.x + q.x * hip * (1 - view) + x - reach * side - (pistol && !pair ? 0.46 : 0) * hip * (1 - reach) * (1 - view),
+      y: h.y + q.y * hip * (1 - view) + y + reach * up - (i === 19 ? 1.91 : i === 63 || i === 65 || i === 66 ? 2.8 : i === 46 ? 0.33 : 0) * z,
+      z: h.z + q.z * hip + back + reach * out + (i >= 15 ? 1.6 * z : 0) + (pair && clip === 'reload' ? Math.sin(at * Math.PI) * 5 : 0),
+      roll: -0.16 * slide * z + (i === 6 ? -0.318 : i === 11 ? 0.135 : 0) * z + hip * (0.025 * cycle * move - 0.33 * run - 0.18 * slide + 0.055 * low) + h.roll,
+      pitch: h.pitch + q.pitch * hip + sight[3] * z - 0.08 * run - 0.036 * dip,
+      yaw: h.yaw + q.yaw * hip + sight[2] * z - run * 0.16,
+      load: reach,
+    };
+  }
+}
