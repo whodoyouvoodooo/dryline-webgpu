@@ -7,7 +7,7 @@ colour, normal and metal/roughness map per part, with the vertices in the same o
 import zipfile,json,struct,os,sys,numpy as np
 G=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));OUT=G+'/public/guns/hd';os.makedirs(OUT,exist_ok=True)
 D=sys.argv[1] if len(sys.argv)>1 else 'C:/Users/whodo/Documents/Codex/2026-12-21/d/outputs'
-rack=json.load(open(G+'/public/guns/rack.json'))['rack'];src={}
+rack=json.load(open(G+'/public/guns/rack.json',encoding='utf8'))['rack'];src={}
 for z in('ARC9-COD2019-Selected-Guns-KTX2.zip','ARC9-COD2019-Remaining-Models-KTX2.zip'):
     Z=zipfile.ZipFile(f'{D}/{z}')
     for n in Z.namelist():

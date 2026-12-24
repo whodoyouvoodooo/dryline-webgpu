@@ -1,4 +1,4 @@
-"""Cuts the strikes out of the recorded fight takes in mocap/fight/ (LAFAN1 re-solved, CC BY-NC-ND 4.0) and writes public/data/melee.bin.
+"""Cuts the strikes out of the recorded fight takes in mocap/fight/ (LAFAN1 re-solved, CC BY-NC-ND 4.0), adds the ones from other rigs (tools/blade_clips.py), and writes public/data/melee.bin.
 Run: python tools/melee.py   Every cut is turned so that the blow goes along +z, with the hips starting over the origin.
 Layout: 'MELE', length of the JSON head, the head, then for each frame the hips (3 x float32) and 22 world turns (4 x int16, w first)."""
 import os,sys,json,zipfile,numpy as np;sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
@@ -10,15 +10,16 @@ G=M.G;N=M.NAMES[1:];I={n:i for i,n in enumerate(N)};S4='fightAndSports1_subject4
 CUTS=[('jab',S4,2494,2509,2524,'LeftHand'),('cross',S4,2516,2533,2562,'RightHand'),('lunge',S4,2652,2674,2706,'LeftHand'),('kick',S4,1968,1996,2032,'RightFoot'),('hook',S1,6908,6928,6954,'RightHand')]
 def load(n):
     names,gp,gr=M.bvh(f'{G}/mocap/fight/{n}.bvh.zip');ix=[names.index(M.SRC.get(x,x)) for x in N];return n,gp[:,ix],M.unit(gaussian_filter1d(M.unroll(gr[:,ix]),.7,axis=0))
+def offsets(P,Q):return [None]+[M.rot(M.inv(Q[0,M.PAR[j+1]-1]),P[0,j]-P[0,M.PAR[j+1]-1]) for j in range(1,22)]
 def turn(P,Q,a,c):
     q=np.array([np.cos(a/2),0,np.sin(a/2),0]);P=P-c;return M.rot(np.broadcast_to(q,P.shape[:-1]+(4,)),P),M.mul(np.broadcast_to(q,Q.shape),Q)
 if __name__=='__main__':
     with ProcessPoolExecutor(2) as ex:T={n:(P,Q) for n,P,Q in ex.map(load,sorted({c[1] for c in CUTS}))}
-    head=[];body=[];f=0
-    def add(name,P,Q,hit,part):
+    head=[];body=[];f=0;OFF=offsets(*T[S4])
+    def add(name,P,Q,hit,part,**more):
         global f
         con=[(np.linalg.norm(np.gradient(P[:,I[s+'Toe']],axis=0),axis=1)*60<.35).astype(int).tolist() for s in('Left','Right')]
-        head.append(dict(name=name,start=f,frames=len(P),hit=hit,part=part,feet=con));f+=len(P)
+        head.append(dict(name=name,start=f,frames=len(P),hit=hit,part=part,feet=con,**more));f+=len(P)
         body.append(b''.join(np.float32(P[t,0]).tobytes()+np.round(Q[t]*32767).astype('<i2').tobytes() for t in range(len(P))))
     for name,n,a,k,b,part in CUTS:
         P,Q=T[n];root=P[:,I['LeftArm' if part.startswith('Left') else 'RightArm']]
@@ -41,6 +42,20 @@ if __name__=='__main__':
     p,q=turn(P[a-B:a+w],Q[a-B:a+w],an,c);u=(np.arange(B)+1)/(B+1);u=u*u*(3-2*u)
     for i in range(B):s=np.sign(np.sum(q[w+i]*q[i],-1,keepdims=True));p[w+i]=p[w+i]*(1-u[i])+p[i]*u[i];q[w+i]=M.unit(q[w+i]*(1-u[i])+q[i]*s*u[i])
     add('guard',p[B:],q[B:],0,'');print('guard',n,a,w,'score',round(float(e),3),'height of hands',P[a,[I['LeftHand'],I['RightHand']],1].round(2))
+    # the knife: stance and cuts from mocap/blade.npz (tools/blade_clips.py). name, first and last frame. `view`: where the hand goes as the eyes see it, sixty times a second
+    Z=np.load(G+'/mocap/blade.npz')
+    for name,a,b in [('stance',0,553),('fore',4,46),('step',0,40),('up',1,42),('spin',0,62),('smash',10,77),('upper',8,50)]: # the last two are bare-handed
+        q=Z[name+'_rot'][a:b];h=Z[name+'_hips'][a:b].astype(float);b=a+len(q);h[:,[0,2]]-=h[0,[0,2]];hit=int(Z[name+'_hit'])-a +(3 if name=='upper' else 0) if name!='stance' else 0;P=np.zeros((len(q),22,3));P[:,0]=h
+        if name=='spin':P[:,0,1]=.8+(h[:,1]-.8)*.3 # she turns on the spot instead of leaping
+        for j in range(1,22):p=M.PAR[j+1]-1;P[:,j]=P[:,p]+M.rot(q[:,p],np.broadcast_to(OFF[j],(len(q),3)))
+        q=q.astype(float)
+        if name in('smash','upper'):d=P[hit,I['RightHand']]-P[:hit,0].mean(0);P,q=turn(P,q,-np.arctan2(d[0],d[2]),np.zeros(3))
+        if name=='upper': # recorded leaning far back: from the waist up she is set upright again, but for a little
+            e=P[:,I['Head']]-P[:,0];x=np.arctan2(-e[:,2],e[:,1])*.8;x=np.maximum(x,0)
+            for j in range(1,22):
+                if not any(k in N[j] for k in('Leg','Foot','Toe')):q[:,j]=M.unit(M.mul(np.stack([np.cos(x/2),np.sin(x/2),0*x,0*x],1),q[:,j]))
+                p=M.PAR[j+1]-1;P[:,j]=P[:,p]+M.rot(q[:,p],np.broadcast_to(OFF[j],(len(q),3)))
+        add(name,P,q,hit,'' if name=='stance' else 'RightHand',**({} if name in('stance','smash','upper') else dict(view=np.round(Z[name+'_view'][a:b],3).tolist())));print(name,len(q),'frames, edge through at',hit)
     h=json.dumps(dict(bones=N,clips=head)).encode();h+=b' '*(-len(h)%4)
     with open(G+'/public/data/melee.bin','wb') as o:o.write(b'MELE'+np.uint32(len(h)).tobytes()+h+b''.join(body))
     print(f,'frames',os.path.getsize(G+'/public/data/melee.bin')//1000,'KB')

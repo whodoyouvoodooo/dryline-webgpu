@@ -1,5 +1,5 @@
 """Bakes how open each gun vertex is to the sky into the spare fourth number of its normal (public/guns/hd/NN.bin).
-Run after guns_hd.py: python tools/guns_ao.py   Each gun is posed in its idle, drawn as depth from 96 directions, and every
+Run after guns_hd.py: python tools/guns_ao.py [gun numbers]   Each gun is posed in its idle, drawn as depth from 96 directions, and every
 vertex counts, weighted by the angle, from how many of them it is visible."""
 import json,os,sys,zipfile,time,numpy as np
 from concurrent.futures import ProcessPoolExecutor
@@ -19,8 +19,8 @@ def bake(a):
         x=X@B;g=((x[:,:2]/R+1)*.5*RES).astype(np.int32).clip(0,RES-1);l=np.maximum(qn@d,0);seen+=l*(Z[g[:,0]*RES+g[:,1]]<x[:,2]+R*.012);tot+=l
     ao=np.zeros(N);ao[keep]=seen/np.maximum(tot,1e-6);n16[:,3]=(ao*32767).astype(np.int16);h.tofile(path);return i,np.percentile(ao[keep],[5,25,50,75,95]).round(2).tolist()
 if __name__=='__main__':
-    t=time.time();rack=json.load(open(G+'/public/guns/rack.json'))['rack']
+    t=time.time();rack=json.load(open(G+'/public/guns/rack.json',encoding='utf8'))['rack'];only=[int(a) for a in sys.argv[1:]]
     with ProcessPoolExecutor(4) as ex:
-        for r in ex.map(bake,enumerate(rack)):
-            if r[0]%11==0:print(r,flush=True)
+        for r in ex.map(bake,[x for x in enumerate(rack) if not only or x[0] in only]):
+            if only or r[0]%11==0:print(r,flush=True)
     print('done',round(time.time()-t),'s')

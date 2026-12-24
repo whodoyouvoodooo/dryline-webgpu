@@ -81,7 +81,7 @@ def parts(which=None):
         out.append(e);print(k,slot,name,len(P),len(I)//3,e['box'],e.get('lens'),e.get('tip'),e.get('own'),[m['name'] for m in look],round(float(np.median(ao)),2),flush=True)
     return out
 def guns():
-    rack=json.load(open(G+'/public/guns/rack.json'))['rack'];src={};out=[]
+    rack=json.load(open(G+'/public/guns/rack.json',encoding='utf8'))['rack'];src={};out=[]
     for z in('ARC9-COD2019-Selected-Guns-KTX2.zip','ARC9-COD2019-Remaining-Models-KTX2.zip'):
         Z=zipfile.ZipFile(f'{D}/{z}')
         for n in Z.namelist():

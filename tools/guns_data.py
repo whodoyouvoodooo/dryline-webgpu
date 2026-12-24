@@ -7,7 +7,7 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)));import vtf
 from PIL import Image
 G=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));D=sys.argv[1] if len(sys.argv)>1 else 'C:/Users/whodo/Documents/Codex/2026-12-21/d/outputs'
 M=zipfile.ZipFile(D+'/ARC9-COD2019-main.zip');S=zipfile.ZipFile(D+'/ARC9-COD2019-Shared-main.zip');GL=zipfile.ZipFile(D+'/ARC9-COD2019-Weapon-GLBs.zip')
-rack=json.load(open(G+'/public/guns/rack.json'))['rack'];hd=json.load(open(G+'/public/guns/hd/hd.json'))
+rack=json.load(open(G+'/public/guns/rack.json',encoding='utf8'))['rack'];hd=json.load(open(G+'/public/guns/hd/hd.json'))
 lua={n:M.read(n).decode(errors='replace') for n in M.namelist() if n.endswith('.lua') and '_mokas' not in n}
 strip=lambda t:re.sub(r'--\[\[.*?\]\]','',re.sub(r'(?m)^\s*--(?!\[).*$|(?<=[\s,}])--(?!\[)[^\n]*','',t),flags=re.S)
 files={n.split('/sound/',1)[1].lower():n for n in M.namelist() if '/sound/' in n and n[-4:] in('.wav','.ogg')}

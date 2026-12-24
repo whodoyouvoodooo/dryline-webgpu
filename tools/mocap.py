@@ -1,13 +1,16 @@
-"""Builds public/data/motion.bin from the BVH clips in mocap/.
+"""Builds public/data/motion.bin and motion-2.bin from the BVH clips in mocap/ and from mocap/gait.npz and mocap/storror.npz.
 
 Clips: 100STYLE (CC BY 4.0) and LAFAN1 re-solved (CC BY-NC-ND 4.0), both on the "Geno" skeleton at 60 fps.
+gait.npz (tools/gait_clips.py) holds 1082 short clips of Epic's, already on that skeleton at 30 fps, with both sides and both feet recorded.
+storror.npz (tools/storror_clips.py) holds the stretches of Storror's motion capture that passed tools/check_clips.py.
 Steps follow orangeduck's generate_database.py (MIT): mirror, simulation bone, contacts, features.
-usage: python tools/mocap.py
+usage: python tools/mocap.py [lafan]     the LAFAN1 takes (lower-case names) are left out unless asked for: with gait.npz there, feet slide less without them
 """
 import sys,os,io,re,glob,json,zipfile,time
 import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from scipy.signal import savgol_filter
+from scipy.interpolate import CubicSpline
 from scipy.ndimage import median_filter,gaussian_filter1d
 G=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));FPS=60
 NAMES='Entity Hips LeftUpLeg LeftLeg LeftFoot LeftToe RightUpLeg RightLeg RightFoot RightToe Spine Spine1 Spine2 Neck Head LeftShoulder LeftArm LeftForeArm LeftHand RightShoulder RightArm RightForeArm RightHand'.split()
@@ -61,10 +64,19 @@ def convert(path):
     h=np.where(up[:n//4])[0];t=np.where(up[-n//4:])[0]
     if len(h):a=max(a,h[-1]+75)
     if len(t):b=min(b,n-n//4+t[0]-75)
-    P,Q=P[a:b],unroll(Q[a:b]);out=[]
+    P,Q=P[a:b],unroll(Q[a:b])
     if name[0].islower(): # as in the original: these takes play 10% faster, which suits a game
         t=np.arange(0,len(P)-1,1.1);i=t.astype(int);f=(t-i)[:,None,None];P=P[i]*(1-f)+P[i+1]*f;Q=unit(Q[i]*(1-f)+Q[i+1]*f)
-    for m in(0,1):
+    return process(name,P,Q,(0,1))
+
+def gait(job):
+    name,h,q,cut,bone=job;t=np.arange(len(h))/30;T=np.arange(0,t[-1]+1e-6,1/FPS);q=unit(CubicSpline(t,unit(unroll(q.astype(np.float64)/32767)))(T));P=np.empty((len(T),22,3));P[:,0]=CubicSpline(t,h.astype(np.float64))(T)
+    for j in range(1,22):k=PAR[j+1]-1;P[:,j]=P[:,k]+rot(q[:,k],np.broadcast_to(bone[j],(len(T),3)))
+    return process(name,P,q,(0,1) if name.startswith(('MF_','ST_')) else (0,),True,None if cut is None else np.interp(T,t,cut)>0)
+
+def process(name,P,Q,sides,short=False,cut=None):
+    I={n:i for i,n in enumerate(NAMES[1:])};out=[]
+    for m in sides:
         p,q=P,Q
         if m:
             s=[I[('Right'+x[4:]) if x.startswith('Left') else ('Left'+x[5:]) if x.startswith('Right') else x] for x in NAMES[1:]]
@@ -80,26 +92,37 @@ def convert(path):
         # features, in the frame of the simulation bone
         ri=inv(sr);loc=lambda v:rot(ri,v);N=len(sp);F=np.zeros((N,27))
         F[:,0:3]=loc(gp2[:,4]-sp);F[:,3:6]=loc(gp2[:,8]-sp);F[:,6:9]=loc(linvel(gp2[:,4]));F[:,9:12]=loc(linvel(gp2[:,8]));F[:,12:15]=loc(linvel(gp2[:,1]))
+        sa,ra=sp,sr
+        if short: # a clip cut off in full stride goes on as it was going, or its end would look like a stop
+            v0=linvel(sp)[-12:-2].mean(0);w0=np.clip(angvel(sr)[-12:-2,1].mean(),-3,3)*(np.linalg.norm(v0)>.4);v0=v0*(np.linalg.norm(v0)>.15);y=np.arange(1,61)/FPS*w0;turn=np.stack([np.cos(y/2),0*y,np.sin(y/2),0*y],-1);sa=np.concatenate([sp,sp[-1]+np.cumsum(rot(turn,np.broadcast_to(v0,(60,3))),0)/FPS]);ra=np.concatenate([sr,mul(turn,np.broadcast_to(sr[-1],(60,4)))])
         for j,k in enumerate((20,40,60)):
-            t=np.minimum(np.arange(N)+k,N-1);F[:,[15+j*2,16+j*2]]=loc(sp[t]-sp)[:,[0,2]];F[:,[21+j*2,22+j*2]]=loc(rot(sr[t],np.array([0,0,1.])))[:,[0,2]]
+            t=np.minimum(np.arange(N)+k,len(sa)-1);F[:,[15+j*2,16+j*2]]=loc(sa[t]-sp)[:,[0,2]];F[:,[21+j*2,22+j*2]]=loc(rot(ra[t],np.array([0,0,1.])))[:,[0,2]]
         # The LAFAN1 takes are used for movement only: actors rest, stumble and gesture when they stop
         ok=np.ones(N,np.uint8)
+        if short and 'Crouch' in name:ok[gp2[:,1,1]<.55]=0 # they sit down on their heels when they stop; she doesn't
+        if cut is not None:ok[cut]=0
         if name[0].islower():
             sp1=np.linalg.norm(linvel(sp),axis=1);soon=np.convolve(sp1,np.ones(31)/31,'same');lean=np.linalg.norm((gp2[:,14]-gp2[:,1])[:,[0,2]],axis=1);ok[(soon<.8)|(sp1<.5)|(lean>.2+.07*soon)|(gp2[:,1,1]<np.median(gp2[:,1,1])-.12)]=0
-        out.append(dict(ok=ok,name=name+('_mirror' if m else ''),lp=lp,lr=lr,con=con,F=F,tag=2 if name.startswith('Crouched') else 1))
+        out.append(dict(ok=ok,name=name+('_mirror' if m else ''),lp=lp,lr=lr,con=con,F=F,tag=2 if 'Crouch' in name else 1))
+    if short:return out
     v=np.linalg.norm(linvel(out[0]['lp'][:,0]),axis=-1);hip=out[0]['lp'][:,1,1]
-    print(f"{name:22s} frames {n:6d} kept {a}-{b}  speed med {np.median(v):.2f} p95 {np.percentile(v,95):.2f}  hips {np.median(hip):.2f}  feet down {out[0]['con'].mean():.2f}  low toe {gp2[:,[5,9],1].min():.3f}  used {ok.mean():.2f}",flush=True);return out
+    print(f"{name:22s} frames {len(P):6d}  speed med {np.median(v):.2f} p95 {np.percentile(v,95):.2f}  hips {np.median(hip):.2f}  feet down {out[0]['con'].mean():.2f}  low toe {gp2[:,[5,9],1].min():.3f}  used {ok.mean():.2f}",flush=True);return out
 
 if __name__=='__main__':
-    t0=time.time();fs=sorted(glob.glob(G+'/mocap/*.bvh.zip'));L=[]
+    t0=time.time();fs=[f for f in sorted(glob.glob(G+'/mocap/*.bvh.zip')) if 'lafan' in sys.argv or not os.path.basename(f)[0].islower()];L=[]
     with ProcessPoolExecutor(4) as ex:
         for r in ex.map(convert,fs):L+=r
+        bone=np.zeros((22,3));bone[1:]=np.median(L[0]['lp'],0)[2:]
+        for file in('gait','storror'):
+            z=np.load(f'{G}/mocap/{file}.npz');h,q,at=z['hips'],z['rot'],z['start'];cut=z['cut'] if 'cut' in z.files else None;n0=sum(len(c['lr']) for c in L)
+            for r in ex.map(gait,[(str(n),h[at[i]:at[i+1]],q[at[i]:at[i+1]],None if cut is None else cut[at[i]:at[i+1]],bone) for i,n in enumerate(z['names'])],chunksize=16):L+=r
+            print(file,len(z['names']),'clips',sum(len(c['lr']) for c in L)-n0,'frames against',n0,'before',flush=True)
     st=np.cumsum([0]+[len(c['lr']) for c in L]);n=int(st[-1]);F=np.concatenate([c['F'] for c in L]);off=F.mean(0);sc=np.empty(27)
     for a,k,w in((0,3,'footPos'),(3,3,'footPos'),(6,3,'footVel'),(9,3,'footVel'),(12,3,'hipVel'),(15,6,'trajPos'),(21,6,'trajDir')):sc[a:a+k]=F[:,a:a+k].std(0).mean()/W[w]
     lp=np.concatenate([c['lp'] for c in L]);bones=np.median(lp,0);move=lp[:,:2].copy().reshape(n,6)[:,[0,2,3,4,5]].astype(np.float32)
-    parts=[move,((F-off)/sc).astype(np.float32),np.round(np.concatenate([c['lr'] for c in L])*32767).astype(np.int16),np.concatenate([c['con'] for c in L]).astype(np.uint8),np.concatenate([c['ok'] for c in L])]
-    head=json.dumps(dict(frames=n,parents=PAR,bones=bones.round(6).tolist(),clips=[dict(name=c['name'],start=int(st[i]),stop=int(st[i+1]),tag=c['tag']) for i,c in enumerate(L)],offset=off.tolist(),scale=sc.tolist())).encode();head+=b' '*(-len(head)%4)
-    with open(G+'/public/data/motion.bin','wb') as f:
-        f.write(b'MOTN'+np.uint32(len(head)).tobytes()+head)
-        for p in parts:f.write(p.tobytes())
-    print(n,'frames',round(n/FPS/60,1),'min',os.path.getsize(G+'/public/data/motion.bin')//10**6,'MB',round(time.time()-t0,1),'s')
+    F=np.round(np.clip((F-off)/sc,-15.9,15.9)*2048).astype(np.int16)
+    parts=[move,F,np.round(np.concatenate([c['lr'] for c in L])*32767).astype(np.int16),np.concatenate([c['con'] for c in L]).astype(np.uint8),np.concatenate([c['ok'] for c in L])]
+    head=json.dumps(dict(frames=n,parents=PAR,bones=bones.round(6).tolist(),clips=[dict(name=c['name'],start=int(st[i]),stop=int(st[i+1]),tag=c['tag']) for i,c in enumerate(L)],offset=off.tolist(),scale=sc.tolist(),packed=2048)).encode();head+=b' '*(-len(head)%4)
+    data=b'MOTN'+np.uint32(len(head)).tobytes()+head+b''.join(p.tobytes() for p in parts);cut=(len(data)//2+3)//4*4 # in two files, because GitHub takes none over 100 MB
+    for name,d in(('motion.bin',data[:cut]),('motion-2.bin',data[cut:])):open(f"{os.environ.get('OUT',G+'/public/data')}/{name}",'wb').write(d)
+    print(n,'frames',round(n/FPS/60,1),'min',len(data)//10**6,'MB',round(time.time()-t0,1),'s')
