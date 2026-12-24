@@ -73,3 +73,22 @@ The Tale's Edge video makes the point that sparing someone should count as much 
 *Start from* `modular-mesh-deformation-car` in your FABLE5.1 folder.
 
 **11. Interface.** Last, on purpose: a menu for a game with swords and cars is a different menu. What is there now (the start screen, the Tab list) is a tool, not a design.
+
+## From Unreal Engine
+
+Seven systems picked by reading parts of the source of Unreal 5.9 (release branch, commit `57158df`) beside this game. In the order I would build them; none is started, and none has been tried here yet.
+
+| | What | What it changes | Start from | Size |
+| --- | --- | --- | --- | --- |
+| U1 | Enemies that find their way | The squad tries only 11 directions around the straight line to its goal, so it can get stuck behind walls. With real paths it could also fight on the rooftops, where there is no squad now. | Recast/Detour, the open library Unreal's own navigation is built on; `recast-navigation` is the web version (MIT) | medium |
+| U2 | Buildings that fail under load (with 9 above) | Pieces fall only when nothing holds them or their foot is too thin. This adds pull, bend and shear at every joint, so overhangs snap and floors give way. | `ClusterUnionStressSolver`, 325 lines | small to medium |
+| U3 | Sharper picture, better frame rate | The range ran at 18 to 25 fps when last measured. Draw fewer pixels and rebuild the detail over several frames. | `TAAUNode` in three.js, and the rules in `DynamicResolution` for when to change resolution | medium |
+| U4 | Hair and body jiggle (this is 1 above) | A solver with angle limits, body collision and a pull back to the animated pose. | `RigParticleSimulation`, about 1,400 lines, stands alone | small code, but her model needs extra joints |
+| U5 | Steps that fit the speed | Clips are sped up by as much as 1.7 times. Lengthening the stride as well makes fast movement look less hurried. | `AnimNode_StrideWarping` | small |
+| U6 | Hips and heels on uneven ground | Hips drop, heels lift and weight shifts on stairs, slopes and ledges. `src/footik.js` already does the feet. | `AnimNode_FootPlacement` | medium |
+| U7 | Takedowns and paired fighting (with 5 above) | Picks one matched clip for two bodies and lines them up. | `PoseSearchInteraction` | large, and needs two-person clips |
+
+**A mistake not to copy in U2.** Unreal works out the shear stress and then compares the tensile stress with the shear strength. Use the shear value.
+
+**Licence.** Unreal's EULA counts a rewrite in another language as Epic's code too. So whatever is ported (U2, U4 to U7, and the resolution rules of U3) goes in a folder of its own with Epic's notices and a copy of the EULA, and everybody who gets the code gets it on those terms.
+Free while the game is not sold; read the EULA before selling it or putting it on a public page. U1 and `TAAUNode` are open code and not touched by this.
