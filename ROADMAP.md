@@ -8,9 +8,9 @@ spend the whole graphics card on one view, and simulate only what is near you.
 | | What | Size | Waits for |
 | --- | --- | --- | --- |
 | 1 | Jiggle on hair and body | small | |
-| 2 | Rope swinging: done. Left: a rope that wraps round an edge | small | |
+| 2 | Rope swinging: done, and it wraps round edges | | |
 | 3 | Sound that follows the walls: begun, sounds are duller behind walls and less so near a way round | medium | |
-| 4 | Parkour: done. Left: hanging along an edge, tricks on a key | small | |
+| 4 | Parkour, free climbing and balancing: done. Left: recorded climbing to lay under it, tricks on a key | small | |
 | 5 | Fists: freeflow, closer to Sifu | large | |
 | 6 | Ragdolls that keep trying | large | |
 | 7 | Swords | large | 5 and 6 |
@@ -30,8 +30,7 @@ spend the whole graphics card on one view, and simulate only what is near you.
 **1. Jiggle.** Springs on a handful of extra joints, stepped after the animation, with limits so that nothing passes through the arms or the gun. None of hers move yet: hair, chest, thighs and buttocks
 need their own joints and skin weights on her model, which is most of the work. *Start from* the KawaiiPhysics port in your Leg Lab and `D:\GameDev\Engine_And_Library_Source\JigglePhysics`.
 
-**2. Rope.** `src/rope.js` swings, reels and lets go with the speed kept, with a straight line and one arm on it. What follows is what remains to be done to it. One long pendulum with a length that gives a little, and the rope drawn as a hanging curve that wraps round one edge at most. The hard part is the letting go: the speed must carry into the jump and the landing.
-*Start from* `src/player.js`, which already handles flight, the recorded leaps, and FS Rope Swinging System v3 in `D:\Unity_Assets_And_Projects` for how the hands and legs move.
+**2. Rope.** Done in `src/rope.js`. What could still come: recorded legs and hands for the swing, from FS Rope Swinging System v3 in `D:\Unity_Assets_And_Projects`.
 
 **3. Sound through space.** Send a few dozen rays a frame from the ear with `range.cast`, which is fast enough even on the rooftops. How far they get sets the echo; how much of the straight line is blocked sets how dull a sound is; where rays leave through a gap is where the
 sound seems to come from. Boots behind a wall already sound duller, so this replaces a guess with a measurement. *Start from* your Lua port in `D:\GAME\Actual game stuff\code\RaytracedAudio`: `Raytracer.lua` and `Materials.lua` carry over almost line by line. The plugin itself is a closed library, so the web version has to be written, not ported.

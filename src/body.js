@@ -176,10 +176,11 @@ export class Body {
     pelvis(this, dt, player, look, hp);
     hips.position.copy(hips.parent.worldToLocal(hp)); hips.updateMatrixWorld(true);
     const air = !player.ground && !fp; this.air = THREE.MathUtils.damp(this.air || 0, air ? 1 : 0, 12, dt);
-    if (air) held.forEach((h, i) => { const l = (i ? 0.2 : 0.1) * this.air * soft; h.heel.y += l; h.toe.y += l * 0.7; });
-    F.groundOffset = player.p[1]; F.air = air; F.groundAt = (x, z) => player.floorAt(x, z, player.p[1] + 0.33); F.slopeAlign = 0;
+    if (air) held.forEach((h, i) => { const l = (i ? 0.2 : 0.1) * this.air * soft * (1 - 0.75 * low), d = low > 0.05 ? Math.min(0, hp.y - 0.27 - h.heel.y - l) * this.air * low * soft : 0; h.heel.y += l + d; h.toe.y += l * 0.7 + d; }); // stepping off an edge in a crouch her hips are low: the feet stay under them
+    const bal = this.tricks?.balance, top = player.ground && bal?.beam ? player.p[1] : bal?.under ?? null; // on something narrow, or about to land on it, a foot beside it is not over the street below
+    F.groundOffset = player.p[1]; F.air = air; F.groundAt = (x, z) => (top ?? player.floorAt(x, z, player.p[1] + 0.33)); F.slopeAlign = 0;
     if (fp < 0.5) { const i = mm.frameIndex * this.db.ncontacts, c = this.db.contacts; F.apply(strike || air || slide > 0.3 || (this.sideBlend ?? 0) > 0.035 ? [0, 0] : [c[i], c[i + 1]], dt); } else F.resetContacts();
-    legs(this, player); this.tricks?.step(dt, this, this.seen, player); this.tricks?.over(this, player, dt);
+    legs(this, player); const T = this.tricks; if (T) { T.step(dt, this, this.seen, player); T.balance.over(this, player, dt, look); T.over(this, player, dt); T.climb.over(this, player, dt, look); if (!this.seen && !T.on) player.air?.over(this); }
   }
 
   // Chest, neck and head come round to where the player looks. Leaves this.eye.

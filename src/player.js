@@ -1,6 +1,7 @@
 // The capsule: walking, sprinting, jumping, crouching, sliding and diving.
 // Walking, jumping and crouching ported from the Dryline FPS (game-24, walk.js), speeds as tuned in game-45 (pack/move.js); the slide
 // and the dive are new here. Collision is against the range's boxes.
+import { drift } from './air.js';
 const LEAP = 3.3, FALL = 10.4, ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }; // the dive: off the floor at 3.3 m/s, 0.63 s in the air
 
 export class Player {
@@ -33,7 +34,7 @@ export class Player {
   step(dt, k, f, say, scuff = () => {}) {
     const h = this.walk, v = this.v, p = this.p;
     h.rest = Math.max(0, h.rest - dt); this.pace = Math.hypot(v[0], v[2]); this.sat = Math.max(0, Math.min(1, this.sat + (h.slide > 0 ? dt / 0.17 : -dt / 0.2))); h.glide = ease(this.sat);
-    if (this.tricks?.drive(dt, k, f, this, say, scuff)) return; if (this.rope?.drive(dt, k, this)) return;
+    k.sneak = this.duck; if (this.rope?.at && this.rope.drive(dt, k, this)) return; if (this.tricks?.drive(dt, k, f, this, say, scuff)) return; const poise = this.parkour ? this.tricks?.balance : null; if (poise?.fell(this, say)) return;
     if (k.dive) this.leap = 0.2; else this.leap -= dt; // a little early still counts
     if (this.leap > 0 && this.ground && !h.rest && h.dive <= 0) {
       let u = k.right, w = k.forward, n = Math.hypot(u, w); if (n < 0.2) { u = 0; w = n = 1; }
@@ -56,8 +57,8 @@ export class Player {
       if (h.slid > 0.12 && this.pace < 2.2) h.slide = 0; // ran into something
       if (h.slide <= 0) { h.rest = 0.32; this.duck = !!k.low || !this.clear(); if (!this.duck) say('step', 0.2, 0.9); }
     }
-    if (this.wants > 0 && this.stood > 0) { this.carry = h.slide > 0 ? this.pace * 0.94 : 0; v[1] = 5.2 * (this.spring ?? 1); this.ground = false; this.stood = this.wants = h.slide = 0; say('step', 0.16, 1.3); } // a jump out of a slide keeps its speed
-    else if (!this.ground) { if (v[1] > 0 && k.jumpUp) v[1] *= 0.68; v[1] -= (13 + (v[1] < 0 ? 3.6 : 0)) * dt; this.carry *= Math.exp(-dt * 0.6); } else this.carry = 0;
+    let off = false; if (this.wants > 0 && this.stood > 0) { off = !!poise?.beam; this.cut = false; this.carry = h.slide > 0 ? this.pace * 0.94 : 0; v[1] = 5.2 * (this.spring ?? 1); this.ground = false; this.stood = this.wants = h.slide = 0; say('step', 0.16, 1.3); } // a jump out of a slide keeps its speed
+    else if (!this.ground) { if (v[1] > 0 && k.jumpUp && this.cut === false) this.cut = true; v[1] -= (13 + (v[1] < 0 ? 3.6 : this.cut ? 15 : 0)) * dt; this.carry *= Math.exp(-dt * 0.6); } else this.carry = 0;
     const skidding = h.slide > 0; h.low += (Number(this.duck || skidding) - h.low) * (1 - Math.exp(-dt * (skidding ? 16 : 13))); this.dip *= Math.exp(-dt * 11);
     const s = Math.sin(k.yaw), c = Math.cos(k.yaw), r = k.right, a = k.forward, tune = this.tune.speed * (this.boost ?? 1);
     // Z is a slow walk on purpose; sprinting overrides it.
@@ -69,8 +70,10 @@ export class Player {
     if (this.parkour && !skidding && this.wall) { // a wall met at a slant turns her along it, instead of taking half her speed
       const [i, j] = this.wall, n = Math.hypot(x, z); if (i && !j && i * x > 0 && Math.abs(z) > n * 0.35) z = Math.sign(z) * Math.max(Math.abs(z), n * 0.94); else if (j && !i && j * z > 0 && Math.abs(x) > n * 0.35) x = Math.sign(x) * Math.max(Math.abs(x), n * 0.94);
     }
+    if (off && Math.hypot(x, z) > 1) { const n = Math.hypot(x, z), go = Math.min(n, Math.max(4.6, this.pace)); v[0] = (x / n) * go; v[2] = (z / n) * go; poise.stop(); } // off a beam she pushes herself the way she means to go
+    if (this.ground) { this.took = Math.max(this.pace, this.carry); this.cut = false; if (poise && !skidding) [x, z] = poise.steer(dt, this, x, z, k); } else { if (poise) poise.beam = null; if (off) this.took = Math.hypot(v[0], v[2]); }
     if ((this.rush = (this.rush || 0) - dt) > 0) { x = x * 0.4 + this.toward[0]; z = z * 0.4 + this.toward[1]; } // the step into a blow
-    const e = 1 - Math.exp(-dt * (skidding || this.rush > 0 ? 27 : this.ground ? (k.free ? 12 : 16) : (this.loose = (this.loose || 0) - dt) > 0 ? 1.2 : 6.8)); v[0] += (x - v[0]) * e; v[2] += (z - v[2]) * e;
+    if (this.ground || skidding || this.rush > 0) { const e = 1 - Math.exp(-dt * (skidding || this.rush > 0 ? 27 : k.free ? 12 : 16)); v[0] += (x - v[0]) * e; v[2] += (z - v[2]) * e; } else { this.loose = (this.loose || 0) - dt; [v[0], v[2]] = drift(v, x, z, dt, Math.max(this.took || 0, this.carry), this.loose > 0); poise?.guide(dt, this); }
     const down = this.ground ? 0 : -v[1]; this.#move(dt);
     if (this.ground && down > 5 && this.tricks?.land(down, k, this, say, scuff)) return;
     if (down > 3 && this.ground) { this.dip = Math.min(1, down * 0.094); say('step', 0.3, 0.78); }

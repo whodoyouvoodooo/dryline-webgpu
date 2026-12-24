@@ -61,7 +61,7 @@ A model should point along its own -z with y up; use `turn` if it does not. It s
 | `game.emit(event, data)` | Tells all mods. Any name; this is how mods talk to each other |
 | `game.after(s, fn)`, `game.every(s, fn)` | Once later, or again and again. Both return a function that stops it |
 | `game.time()`, `game.time_scale(k)` | Seconds played; 0.05 to 3, 1 is normal speed |
-| `game.key("KeyG")` | Whether a key is down |
+| `game.key("KeyG")` | Whether a key is down. A controller's buttons count as the keys they stand for (`LAYOUT` in `src/pad.js`) |
 
 | Event | Data |
 | --- | --- |
@@ -73,7 +73,7 @@ A model should point along its own -z with y up; use `turn` if it does not. It s
 | `hurt` | `amount, health` |
 | `equip`, `reload` | `gun`, and `name` for `equip` |
 | `jump`, `land`, `slide`, `dive` | |
-| `parkour` | `move`, such as `"vault"`, `"climb"`, `"wallrun"`, `"roll"` |
+| `parkour` | `move`, such as `"vault"`, `"climb"`, `"wallrun"`, `"roll"`, `"climbleap"`, `"slip"` (off something narrow) |
 | `explosion` | `x, y, z, size` |
 | `broken` | `thing, x, y, z`: something this mod spawned was destroyed |
 

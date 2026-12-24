@@ -17,7 +17,8 @@ After that:
 | --- | --- |
 | W A S D, Shift, Space | Move, sprint (tap Shift twice for tactical sprint, gun up: about 4 seconds of breath, the bar at the bottom shows what is left), jump |
 | Space, while running, on the rooftops | Parkour: vaults, climbs, wall runs. C in the air rolls out of a fall. More below |
-| Left Alt or a side button of the mouse, held, on the rooftops | A rope to whatever you look at, up to 34 m. Shift reels in, letting go or Space keeps the speed |
+| Space held against a high wall, on the rooftops | Climb. W A S D along the wall, Space with a direction leaps, C lets go. More below |
+| F, or a side button of the mouse, on the rooftops | The grapple, up to 45 m; a small ring shows where it will catch. Tap: she flies there and climbs on. Hold: she swings, Shift reels in, S lets out; let go or Space keeps the speed |
 | U | On the rooftops: a run against the clock |
 | L, the key left of 1 | Bullet time, blink (two of the mods) |
 | G | Gloves on or off |
@@ -32,14 +33,35 @@ After that:
 | Z | Walk or run |
 | V | First person, third person, over the shoulder, from above |
 | Mouse | Fire, aim. With the karambit: left cuts, right stabs |
-| R, F | Reload, inspect (the karambit spins on her finger, two ways in turn) |
+| R, I | Reload, inspect; on the range F inspects too (the karambit spins on her finger, two ways in turn) |
 | B | Fire selector: semi or auto, on the AR-15 and every rifle and submachine gun that has one. Each gun remembers its setting |
 | Q E, wheel, Tab | Change gun, or pick from all 70 and fit attachments to the one in hand. The Tab list also has six sliders for how moving feels |
 | 1 to 6 | Clothed, section, muscle, organs, skeleton, x-ray |
 | O | Anatomy studio: drag to turn, wheel to zoom, W S for height |
 
-A controller works too: sticks to move and look, triggers to fire and aim (with help), A jump, B crouch, X reload, Y inspect, bumpers for guns,
-left stick in for always sprint, right stick in to dive, up for the view, down hands or gun, left gloves, right walk or run, Back studio, Start gun list. In a squad fight down throws smoke and right a decoy.
+### Controller
+
+Plug one in and press a button: the start screen, the hints and the button names follow it (Xbox, PlayStation or Nintendo). Names here are Xbox's.
+
+| Button | Does | Held |
+| --- | --- | --- |
+| Left stick, right stick | Move, look | |
+| RT, LT | Fire, aim | |
+| A | Jump, vault, climb | Keeps vaulting and climbing while running |
+| B | Crouch, or slide while sprinting. On a wall: let go | Dive |
+| X | Reload | Inspect the gun |
+| Y | Next gun | Hands free, or gun |
+| LB | Grapple on the rooftops, blink on the range | Swing |
+| RB | On the rope: reel in. In a squad fight: smoke. Else blink | In a squad fight: decoy |
+| Left stick pressed | Sprint until the stick is let go; twice for the tactical sprint | |
+| Right stick pressed | Punch, or strike with the gun | |
+| Up, Down | Change the view, fire mode | See inside the body, gloves |
+| Left, Right | Gun before, bullet time | Walk or run, the timed run (drill records on the range) |
+| Menu, View | Guns and settings, anatomy studio | View: training lab |
+
+Assisted aim is always on with a controller, with nothing to hold: near a target the view slows and goes along with it while a stick is in use, and aiming draws the sights towards it. It never turns the view when your thumbs are off the sticks, and never with a mouse. Its strength, down to none, is in the Menu list.
+That list also has look speed, flipped up and down, always sprint, rumble, the whole layout, and a button for each of the rarer actions. In a panel, arrows or the left stick move about, the bumpers go from heading to heading, A presses, B closes.
+The rooms have their own few buttons, listed on their start screen.
 
 ## Three places
 
@@ -52,7 +74,7 @@ The start screen links to them.
   Wheel up is a dolly zoom: the camera backs away while the view narrows, so what you look at keeps its size and everything behind it swells. It needs room behind you. Wheel down is a fisheye. The flashlight has weight and trails your aim;
   hold the right mouse button to swing it by hand.
 
-## Parkour, the rope and runs
+## Parkour, climbing, the grapple and runs
 
 Parkour and the rope belong to the rooftops. The range keeps its own plain movement: walk, sprint, jump, crouch, slide and dive. To try one place with the other's movement, add `&moves=parkour` or `&moves=classic` to the address.
 
@@ -62,7 +84,14 @@ On the rooftops Tab switches parkour off, or only the turning of the view in rol
 
 A gun put away hangs on her back: long guns on a sling, pistols at the small of the back. It has weight, so it swings as she runs, jumps and lands.
 
-The rope works anywhere there is something above you to hook. On the rooftops **U** sets out ten posts of light over the roofs. The clock starts when you move, the best time is kept for each start and city, and your best run goes along as a ghost.
+**Climbing.** Jump at a wall that is too high for a single move and keep Space held: she takes hold and climbs, up, down and along it, round outer and inner corners, over ledges and boxes that stand out. Each hand and foot keeps its hold until the body has left it behind. Space with W, A or D leaps to the next holds; Space with S, or while you look away from the wall, jumps off it. At the top, W takes her over the edge,
+or up to stand on it when it is only an edge. Falling along a wall, W catches it again. Crouched and slowly over a roof's edge, she turns round and hangs from it.
+
+**Balancing.** On anything narrow with a drop on both sides (parapets, walls, the tops of signs, pipes) she keeps to the middle, one foot before the other, arms out when they are free, and leans against every wobble. Speed and turning make it worse, crouching helps. Coming down on it hard from the side she slips, and catches the edge. To step off, hold a key across it for a moment, or jump. Falling almost onto something narrow, she is helped the last bit.
+
+**In the air** she keeps the speed she took off with, and the keys only bend her path. She tips into it, and on a long fall arms and legs go round.
+
+The grapple works on any wall or edge in reach, and prefers an edge close to where you look. The rope bends round one corner after another, and comes free again on the way back. On the rooftops **U** sets out ten posts of light over the roofs. The clock starts when you move, the best time is kept for each start and city, and your best run goes along as a ghost.
 
 ## Breaking things, blood, and mods
 
@@ -121,7 +150,9 @@ Guns lift out of the way of walls, and after a tactical sprint the breathing sho
 - `src/leaps.js` recorded jumps over the running body, `public/data/leaps.bin`, made by `tools/leap_clips.py`. How high and how far she jumps is still up to `src/player.js`; the clip is stretched over the flight she has. Backwards, a running jump plays in reverse.
 - `src/parkour.js` parkour: what stands ahead, which recorded move fits it, and hips, hands and feet along the way. The clip and the frame it starts on are picked by where her legs are, how fast they move and how far off the edge is; afterwards the running picks up on the same foot. `public/data/parkour.bin` is made by `tools/move_clips.py`, after `tools/blend_pack.py` has read the clips.
 - `src/holster.js` the gun on her back: two points on springs, with gravity, stopped by her back, and a sling fitted to her clothes.
-- `src/rope.js`, `src/route.js` the rope and the timed runs. `src/glass.js` panes and their pieces, `src/fuel.js` what goes off, `src/squad/grudge.js` what the squad remembers of you.
+- `src/climb.js` free climbing, `src/balance.js` narrow things, `src/air.js` the way through the air. The poses are worked out as she goes and need no recordings. Recorded ones can be laid underneath: give a clip in `tools/move_clips.py` one of the kinds `climbidle`, `climbup`, `climbdown`, `climbside` (to her right; the other side is mirrored), `hangidle` or `climbleap`, for example
+  `'MyClimbUp':('climbup',0,40,0,40,0,0,0,None,None)`, and run it again. Only how the joints turn is used; hands and feet still go to the holds. `test/climb.mjs` checks all of it.
+- `src/rope.js`, `src/route.js` the grapple and the timed runs. `src/glass.js` panes and their pieces, `src/fuel.js` what goes off, `src/squad/grudge.js` what the squad remembers of you.
 - `src/props.js` the 46 things with a shape of their own, `public/data/props.bin`, made by `tools/props.py`. They have no textures and take on the look of the place. `src/traffic.js` the cars.
 - `src/body.js` the character: retargeting, foot IK, aiming, both hands on the gun, anatomy layers.
 - `src/guns/gun.js` weapon bundles. Their hidden hand bones steer the body's own arms and fingers, so every original reload plays on the full body.
@@ -162,7 +193,7 @@ Address options: `?moves=parkour` or `classic` for the way she moves, `?hands` s
 
 The first start after a change to the shaders takes a few seconds longer while the browser compiles them.
 
-`npm test`, with the game running, checks frame rate, all 70 guns, how the hands lie on six guns, hands free, the legs over jumps and ledges, the recorded jumps, a whole squad fight, slides, dives and sprints, cover, near misses and walls, the views with controller and assisted aim, every blow on the squad, 54 guns with a full set of attachments, and GPU search against CPU search.
+`npm test`, with the game running, checks frame rate, all 70 guns, every button of a controller, how the hands lie on six guns, hands free, the legs over jumps and ledges, the recorded jumps, a whole squad fight, slides, dives and sprints, cover, near misses and walls, the views with controller and assisted aim, every blow on the squad, 54 guns with a full set of attachments, and GPU search against CPU search.
 Also the blood, the mods and what they may not do, breaking, every parkour move from several speeds, things met at any angle and corner, how much speed each move keeps, the gun on her back, glass, barrels, the rope, the squad's memory, runs, where rounds go in third person, the rooftops and their exports, and the rooms with every door. It runs four parts at a time; `npm test -- 2 rooms roofs` runs two at a time and only those.
 `node test/motion.mjs` runs her round a course and measures how well she follows and how much her feet slide. Add `epic`, `before` or `first` to try parts of the motion set, or `no-` and part of a clip's name to leave those out.
 

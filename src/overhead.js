@@ -13,12 +13,18 @@ export class Overhead {
   clear() { $hit.style.left = $hit.style.top = ''; this.on = false; this.el.hidden = true; }
   #project(x, y, z) { const h = this.high + 1.6 - y, k = innerHeight / (T * Math.max(1, h * C + (this.cz - z) * S)); return [innerWidth / 2 + (x - this.cx) * k, innerHeight / 2 + ((z - this.cz) * C + h * S) * k]; }
 
+  // The stick points roughly; whoever stands near that line and can be seen is what it meant. `help`: 0 to 1.
+  #help(turn, p) {
+    let best = 0.24, to = 0; if (this.help) for (const a of this.squad?.on ? this.squad.units : []) { if (!a.hp) continue; const x = a.p[0] - p[0], z = a.p[2] - p[2], l = Math.hypot(x, z), d = Math.atan2(-x, -z) - turn, off = Math.atan2(Math.sin(d), Math.cos(d)); if (l < 0.5 || l > 22 || Math.abs(off) >= best || this.squad.hides?.([p[0], 1.4, p[2]], [a.p[0], 1.2, a.p[2]])) continue; const from = new THREE.Vector3(p[0], p[1] + 1.4, p[2]), way = new THREE.Vector3(x / l, 0, z / l); if (this.range.cast(from, way, l)) continue; best = Math.abs(off); to = off; }
+    return turn + to * 0.85 * (this.help || 0);
+  }
+
   // Turns the player to whatever the mouse or right stick points at. Returns that heading.
   // `go`: the heading of someone sprinting, who looks where they run until they aim or fire.
   steer(dt, look, player, eyes, f, live, go = null) {
     const w = innerWidth, h = innerHeight, p = player.p, unit = h / T, wide = w / h, size = (14.6 + 1.9 * f.run - 1.65 * f.zoom) * (this.tune?.above ?? 1) * Math.max(1, Math.min(1.6, 0.84 / wide));
     if (!this.on) { Object.assign(this, { on: true, panX: 0, panZ: 0, span: size, turn: look.yaw, cx: p[0], cz: p[2] + (size * S) / T }); if (!this.input.at) this.input.at = [w / 2, h * 0.3]; } this.span += (size - this.span) * (1 - Math.exp(-dt * 4.5)); const span = this.span, high = (this.high = (span * C) / T);
-    const [ox, oy] = this.#project(p[0], 1, p[2]), pad = this.pad; if (live) { if (pad.active) { if (Math.hypot(pad.rx, pad.ry) > 0.24) this.turn = Math.atan2(-pad.rx, -pad.ry); const r = Math.min(w * 0.33, h * 0.32); this.px = ox - Math.sin(this.turn) * r; this.py = oy - Math.cos(this.turn) * r; } else [this.px, this.py] = this.input.at; }
+    const [ox, oy] = this.#project(p[0], 1, p[2]), pad = this.pad; if (live) { if (pad.active) { if (Math.hypot(pad.rx, pad.ry) > 0.12) this.turn = this.#help(Math.atan2(-pad.rx, -pad.ry), p); const r = Math.min(w * 0.33, h * 0.32); this.px = ox - Math.sin(this.turn) * r; this.py = oy - Math.cos(this.turn) * r; } else [this.px, this.py] = this.input.at; }
     // A small correction near the middle never drags the whole picture.
     const dx = (this.px - w / 2) / w, dz = (this.py - h / 2) / h, gain = live ? Math.min(1, Math.max(0, (Math.hypot(dx, dz) - 0.08) / 0.34)) * (0.38 + 0.52 * f.zoom) : 0, ahead = 0.2 + 0.13 * f.zoom, W = span * wide, tx = lim(dx * W * gain, ahead * W), tz = lim(dz * span * gain, ahead * span), rate = Math.min(1 - Math.exp(-dt * 6.8), (dt * span * 0.69) / Math.max(0.01, Math.hypot(tx - this.panX, tz - this.panZ))); this.panX += (tx - this.panX) * rate; this.panZ += (tz - this.panZ) * rate;
     const track = (now, at, v, pan, size, lo, hi) => { const m = Math.min(size * 0.45, (hi - lo) / 2), more = 0.12 * f.zoom, want = at + pan + v * 0.085, edge = Math.min(hi - m, Math.max(lo + m, want)), to = at + lim(want - at + lim(edge - want, size * 0.16), size * (0.21 + more)); return at + lim(now + (to - now) * (1 - Math.exp(-dt * 15)) - at, size * (0.24 + more)); };

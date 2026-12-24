@@ -7,6 +7,8 @@
 // at the end the running picks up on the foot she comes down on.
 import * as THREE from 'three/webgpu';
 import { V, Q, turnY, wq, wp } from './body.js';
+import { Climb } from './climb.js';
+import { Balance } from './balance.js';
 const { clamp, damp, smoothstep, lerp } = THREE.MathUtils, BONE = { LeftToe: 'LeftToeBase', RightToe: 'RightToeBase' }, REACH = [0.03, 0.09, 0.08], wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 export const LIMIT = { step: 0.34, vault: 1.28, thin: 1.5, deep: 2.7, over: 1.95, climb: 3.7, drop: 2.6 }; // metres: what is low enough to step on, vault, climb; how thick a thing is still vaulted, and in two leaps; how deep it may go down beyond
 const FAN = [[0, 0], [0, 0.22], [0, -0.22], [0.16, 0], [-0.16, 0], [0.34, 0], [-0.34, 0], [0.55, 0], [-0.55, 0]], rot = (d, a) => [d[0] * Math.cos(a) - d[1] * Math.sin(a), d[0] * Math.sin(a) + d[1] * Math.cos(a)], yawOf = (d) => Math.atan2(d[0], d[1]), OVER = { vault: 1, spin: 1, over: 1, double: 1 }; // where she looks for something: ahead, at both shoulders, then to the sides
@@ -17,7 +19,7 @@ export class Parkour {
     const dv = new DataView(buf), n = dv.getUint32(4, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, n))); this.dv = dv; this.at = 8 + n; this.bones = head.bones; this.row = 12 + head.bones.length * 8 + 24;
     const other = (b) => (b.startsWith('Left') ? 'Right' + b.slice(4) : b.startsWith('Right') ? 'Left' + b.slice(5) : b); this.swap = head.bones.map((b) => head.bones.indexOf(other(b)));
     const other2 = (l) => l && [l[1], l[0]].map((h) => h && [h[0], h[1], -h[2], h[3], h[4]]), flip = (c) => ({ ...c, flip: true, hands: other2(c.hands), again: other2(c.again) }); this.clips = head.clips.flatMap((c) => [c, flip(c)]); this.k = 1; for (const c of this.clips) this.#study(c);
-    this.k = 1; this.on = 0; this.act = this.clip = null; this.f = 0; this.due = this.held = this.rollFor = this.left = 0; this.put = false; this.last = ''; this.enabled = true; this.spin = true; this.count = 0; this.told = () => {}; this.wall = null; this.planted = [0, 0]; this.sag = V(); this.head = { pitch: 0, roll: 0 };
+    this.k = 1; this.on = 0; this.act = this.clip = null; this.f = 0; this.due = this.held = this.rollFor = this.left = 0; this.put = false; this.last = ''; this.enabled = true; this.spin = true; this.count = 0; this.told = () => {}; this.wall = null; this.planted = [0, 0]; this.sag = V(); this.head = { pitch: 0, roll: 0 }; this.climb = new Climb(this); this.balance = new Balance(this);
   }
 
   hip(c, i) { const o = this.at + (c.start + clamp(Math.round(i), 0, c.frames - 1)) * this.row, d = this.dv; return [d.getFloat32(o, true) * (c.flip ? -1 : 1) * this.k, d.getFloat32(o + 4, true) * this.k, d.getFloat32(o + 8, true) * this.k]; }
@@ -138,7 +140,7 @@ export class Parkour {
 
   // The player's part of it. True while a move leads the capsule, instead of the keys.
   drive(dt, k, f, player, say, scuff) {
-    const { v, p, walk: w } = player, busy = w.dive > 0 || w.floorPose > 0; player.stood_ = this.stand ?? 0.93; this.held = k.hold ? this.held + dt : 0; if (player.ground) this.wall = null; if (k.crouch && !player.ground) this.rollFor = 0.45; else this.rollFor -= dt;
+    const { v, p, walk: w } = player, busy = w.dive > 0 || w.floorPose > 0; player.stood_ = this.stand ?? 0.93; this.held = k.hold ? this.held + dt : 0; if (player.ground) this.wall = null; if (k.crouch && !player.ground) this.rollFor = 0.45; else this.rollFor -= dt; if (this.climb.drive(dt, k, player, say, scuff)) return true;
     if (this.act) return this.#lead(dt, k, player, say, scuff); if (!this.enabled || busy) { this.due = 0; return false; }
     if (this.live) this.#air(dt, player); const sp = Math.hypot(v[0], v[2]), s = Math.sin(k.yaw), c = Math.cos(k.yaw), key = Math.hypot(k.right, k.forward), want = key > 0.2 ? [(k.right * c - k.forward * s) / key, (-k.right * s - k.forward * c) / key] : [-s, -c], d = sp > 1.6 ? [v[0] / sp, v[2] / sp] : want, fore = d[0] * -s + d[1] * -c > -0.2 || k.free, how = { gun: k.gun, first: k.first, out: key > 0.2 ? want : d }; this.fore = want;
     if (player.stood > 0 || player.ground) {
@@ -155,6 +157,11 @@ export class Parkour {
     if (k.jump && !this.live && player.stood <= 0) { const t = this.fall(player); if (t > 0.42) { const kind = k.forward < -0.3 || sp < 1.2 ? 'back' : Math.abs(k.right) > Math.abs(k.forward) + 0.2 ? 'side' : 'front', l = this.clips.filter((c) => c.kind === kind), c = l.find((c) => !!c.flip === (kind === 'side' && k.right < 0)) ?? l[0]; this.#float(c, kind === 'back' ? Math.atan2(-s, -c0(k)) : Math.atan2(d[0], d[1]), true, player); say('whoosh', 0.42, 0.8); this.told(kind === 'back' ? 'backflip' : kind === 'side' ? 'sideflip' : 'frontflip', c.name, 0); player.wants = 0; k.jump = false; this.count++; } }
     return false;
   }
+
+  // For climb.js and rope.js: an edge within reach, the next step of a move just begun, and the pose a move takes over from.
+  grab(player, d, say) { return this.enabled && this.#grab(player, d, say); }
+  lead(dt, k, player, say, scuff) { return this.#lead(dt, k, player, say, scuff); }
+  keep(body, at, p) { const R = body.retarget; this.was = null; this.out = { q: R.order.map((n) => R.bones[BONE[n] ?? n].quaternion.clone()), at: at.clone().sub(V(...p)) }; }
 
   #float(c, yaw, put, player) { this.since = 0; this.clip = c; this.f = c.up; this.u = 0; this.live = true; this.air = true; this.turned = yaw; this.put = put; this.edge = null; this.last = c.name; this.speed = Math.hypot(player.v[0], player.v[2]); this.hold = 0; this.rate = 1; }
   // Off the ground the clip is played by how much of the flight is over, though no slower than it was recorded.
@@ -207,11 +214,11 @@ export class Parkour {
     const rate = rolls ? clamp(sp / 5.2, 1.05, 1.4) : 1, far = clamp(sp / (clip.vin * this.k * rate), rolls ? 0.55 : 0.1, 1.55); this.clip = clip; this.f = 0; this.live = true; this.air = false; this.edge = null; this.last = clip.name; this.turned = Math.atan2(way[0], way[1]); this.put = true; this.hold = 0; this.speed = sp; player.duck = false; player.drop = 0; player.walk.slide = 0; this.rollFor = 0; player.dip = 0;
     this.since = 0; this.act = { type: 'ground', c: clip, way, rate, far, rolls, stop: rolls ? clip.down - 14 : clip.down, out: rolls ? Math.max(3.4, sp) : sp * 0.3 }; if (rolls) { say('slide', 0.36, 0.9); say('step', 0.4, 0.62); } else { say('step', 0.6, 0.5); say('vest', 0.3, 0.7); this.jolt?.(down); } scuff('land'); this.count++; this.told(rolls ? 'roll' : 'hard', clip.name, 0); return true;
   }
-  stop(player) { this.act = this.clip = null; this.live = this.air = this.joins = this.joined = false; this.on = this.due = this.left = 0; this.put = false; this.head.pitch = this.head.roll = 0; }
+  stop(player) { this.climb.stop(); this.balance.stop(); this.act = this.clip = null; this.live = this.air = this.joins = this.joined = false; this.on = this.due = this.left = 0; this.put = false; this.head.pitch = this.head.roll = 0; }
 
   // How much of the pose shows, and what the head does with it.
   step(dt, body, first, player) {
-    this.gun = (body.armed ?? 0) > 0.3; this.k = body.scale; this.stand = body.stand; if (player && !this.act) this.#look(body, player, dt); const c = this.clip; if (!c) { this.on = 0; this.left = damp(this.left, 0, 14, dt); this.put = false; this.head.pitch = this.head.roll = 0; return; }
+    this.gun = (body.armed ?? 0) > 0.3; this.k = body.scale; this.stand = body.stand; if (player && !this.act) this.#look(body, player, dt); if (this.climb.step(dt, body)) { this.on = this.climb.on; this.put = this.climb.live; this.left = damp(this.left, 0, 14, dt); this.head.pitch = damp(this.head.pitch, 0, 9, dt); this.head.roll = damp(this.head.roll, this.climb.live ? -this.climb.bob.x * 0.4 : 0, 7, dt); return; } const c = this.clip; if (!c) { this.on = 0; this.left = damp(this.left, 0, 14, dt); this.put = false; this.head.pitch = this.head.roll = 0; return; }
     this.body = body; if (this.live) { const s = Math.min(1, (this.since = (this.since ?? 0) + dt) / (this.act?.type === 'path' ? clamp(this.act.time * 0.8, 0.1, 0.3) : 0.17)); this.on = Math.max(this.on, s * s * (3 - 2 * s)); } else {
       if (this.joins) { this.joins = false; this.joined = !body.mm.join(this.#stride(c, this.f)); } this.hold += dt; if (this.joined && player && c.vout > 1) this.rate = damp(this.rate ?? 1, clamp(Math.hypot(player.v[0], player.v[2]) / (c.vout * this.k), 0.8, 1.7), 9, dt); this.f = Math.min(c.frames - 1.01, this.f + (this.moved ? 0 : dt * 60 * (this.rate ?? 1))); this.moved = false; // underneath, the running has picked up on the same foot: now one can melt into the other
       if (this.joined) this.on = Math.min(this.on, 1 - smoothstep(this.hold, 0.02, 0.36)); else if (this.hold > 0.05) this.on = damp(this.on, 0, 11, dt); if (this.hold > 0.12) this.put = false; if (this.on < 0.01) { this.on = 0; this.clip = null; } }
@@ -230,7 +237,7 @@ export class Parkour {
 
   // The recorded pose over the finished running one, hips and all.
   over(body, player, dt) {
-    const c = this.clip; if (!c || !this.on) { this.out = this.old = null; return; } const R = body.retarget, hips = R.bones.Hips, home = hips.getWorldPosition(V()), keep = hips.position.clone(), bone = (n) => R.bones[BONE[n] ?? n], was = R.order.map((n) => bone(n).quaternion.clone()), turn = turnY(this.turned), pose = { pos: [], rot: [] }, f = this.f;
+    const c = this.clip; if (!c || !this.on) { if (!this.climb.on) this.out = this.old = null; return; } const R = body.retarget, hips = R.bones.Hips, home = hips.getWorldPosition(V()), keep = hips.position.clone(), bone = (n) => R.bones[BONE[n] ?? n], was = R.order.map((n) => bone(n).quaternion.clone()), turn = turnY(this.turned), pose = { pos: [], rot: [] }, f = this.f;
     pose.pos[1] = [0, 0, 0]; this.bones.forEach((_, j) => { const w = turn.clone().multiply(this.turn(c, f, j)); pose.rot[j + 1] = [w.w, w.x, w.y, w.z]; }); R.apply(pose); hips.position.copy(keep);
     const p = player.p, i = Math.floor(clamp(f, 0, c.frames - 1.001)), y = (i) => this.hip(c, i)[1], u = f - i; let h = lerp(y(i), y(i + 1), u), x = 0;
     if (this.edge) x = lerp(this.hip(c, i)[0], this.hip(c, i + 1)[0], u) * 0.6; if (this.act?.type === 'path') h = this.rel; else if (c.float) { h = this.air || c.kind === 'leap' ? body.stand * 0.96 + this.track(c.float, f) * this.k : h; } else if (c.kind === 'wall') h = 0.84 + h - 0.54 * this.k; else if (this.edge?.left !== undefined) h += body.stand - this.edge.left; else if (this.edge) { h -= c.rise * this.k; const low = (i) => { const q = this.feet(c, i); return Math.min(q[0][0], q[3][0]); }; h += Math.max(0, 0.025 + c.rise * this.k - lerp(low(i), low(i + 1), u)); }
@@ -252,8 +259,8 @@ export class Parkour {
     if (b && Math.abs(b.max[1] - e.y) < 0.03) for (const [n, i] of [['x', 0], ['z', 2]]) if (e.t[i / 2]) { const m = Math.min(0.05, (b.max[i] - b.min[i]) / 2); goal[n] = clamp(goal[n], b.min[i] + m, b.max[i] - m); } return { w, A: body.arm[k], goal };
   }
   // The hands on the edge, flat, while they carry her. After the gun has been taken care of.
-  hands(body) {
-    this.miss = [0, 0]; for (const k of [0, 1]) {
+  hands(body, player) {
+    this.climb.hands(body, player); if (this.climb.on) return; this.miss = [0, 0]; for (const k of [0, 1]) {
       const h = this.#hold(body, k); if (!h) continue; const { A, goal } = h, L = A.a + A.b, w = h.w * (1 - smoothstep(wp(A.up).distanceTo(goal), L * 1.1, L * 1.3)); if (w < 0.01) continue; // too far by now: it comes off
       const hint = wp(A.fore).sub(wp(A.up).add(wp(A.hand)).multiplyScalar(0.5)); if (hint.lengthSq() < 1e-4) hint.set(0, -1, 0);
       body.limb(A, goal, wq(A.hand), hint, w); A.curl.forEach((js) => js.forEach(({ b, l }) => b.quaternion.slerp(l, w))); A.hand.updateMatrixWorld(true); if (w > 0.9) { this.miss[k] = wp(A.hand).distanceTo(goal); this.planted[k]++; }
