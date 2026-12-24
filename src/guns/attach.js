@@ -14,18 +14,21 @@ export const SLOTS = [['optic', 'Sight'], ['muzzle', 'Muzzle'], ['grip', 'Grip']
 const DOES = {
   minired_4: { zoom: 1.3, mark: 'dot', fill: 0.3, ads: 1.06 }, minired5: { zoom: 1.3, mark: 'dot', fill: 0.3, ads: 1.06 }, reflex_2: { zoom: 1.4, mark: 'dot', fill: 0.29, ads: 1.02, tube: true }, reflex_1: { zoom: 1.35, mark: 'circle', fill: 0.3, ads: 1.03 }, reflex_5: { zoom: 1.4, mark: 'dot', fill: 0.31, tube: true }, reflex_3: { zoom: 1.4, mark: 'chevron', fill: 0.34 },
   sz_lonewolf_optic: { zoom: 1.45, mark: 'holo', fill: 0.38 }, holo1: { zoom: 1.45, mark: 'holo', fill: 0.36 }, forge_tac_delta_4: { zoom: 2.1, mark: 'circle', fill: 0.6, ads: 0.94, scope: true }, schlager_3_4x: { zoom: 3.4, mark: 'horseshoe', fill: 0.76, ads: 0.88, scope: true }, sz_bullseye_optic: { zoom: 4, mark: 'acog', fill: 0.78, ads: 0.87, scope: true }, scope8: { zoom: 6, mark: 'cross', fill: 0.86, ads: 0.8, scope: true }, scope1: { zoom: 8, mark: 'cross', fill: 0.88, ads: 0.76, scope: true },
+  wojak: { zoom: 1.25, fill: 0.3, ads: 1.05, open: true }, // Wojak points at it, through his ring; a post stands behind
   sup9: { quiet: true, kick: 0.96, ads: 0.95 }, sup2: { quiet: true, kick: 0.92, ads: 0.91 }, sup30: { quiet: true, kick: 0.99, ads: 0.98 }, sup6: { quiet: true, kick: 0.94, ads: 0.94 }, comp12: { kick: 0.82, ads: 0.96, flash: 1.1 }, comp22: { kick: 0.72, ads: 0.93, flash: 1.3 }, flash9: { kick: 0.95, flash: 0.35 }, flash14: { kick: 0.93, flash: 0.3 }, melee1: { kick: 0.9, flash: 0.8, blow: 1.35 },
   gripvert2: { kick: 0.82, ads: 0.96 }, merc_foregrip: { kick: 0.79, ads: 0.94, hip: 0.92 }, gripverts1: { kick: 0.87, ads: 1.03 }, gripverts4: { kick: 0.88, ads: 1.02 }, gripang2: { kick: 0.9, ads: 1.09 }, gripang5: { kick: 0.92, ads: 1.12 },
   laser1: { hip: 0.6, ads: 0.98, beam: 'red' }, laser10: { hip: 0.52, ads: 0.96, beam: 'green' }, psflashlight: { hip: 0.62, beam: 'red' }, laser4: { hip: 0.66, ads: 1.02, beam: 'green' },
   xmag: { room: 1.5, ads: 0.96, load: 1.04 }, drum: { room: 2, ads: 0.89, load: 1.14 },
 };
 const PISTOL = (i) => i === 6 || i === 7 || (i >= 32 && i <= 43), LONG = (i) => i === 10 || i === 11 || (i >= 48 && i <= 54), SHOT = (i) => i === 8 || i === 9 || (i >= 44 && i <= 47), LMG = (i) => i === 12 || (i >= 55 && i <= 61), SMG = (i) => (i >= 3 && i <= 5) || (i >= 25 && i <= 31);
-const NONE = (i) => i === 13 || i === 14 || (i >= 37 && i <= 43) || i >= 62; // pairs, the minigun, launchers and the crossbow keep what they have
+const NONE = (i) => i !== 67 && (i === 13 || i === 14 || (i >= 37 && i <= 43) || i >= 62); // pairs, the minigun, launchers and the crossbow keep what they have
 
 // The eye looks through a scope: whatever of the gun lies behind the eyepiece's glass is left out, since the glass shows the world.
 const through = uniform(new THREE.Vector4(0, 0, -1, 0)); // the glass in view space, and its radius (0: not looking through)
 const clearView = Fn(() => { const p = positionView, at = p.xy.mul(through.z.div(p.z.min(-1e-4))); return through.w.lessThan(1e-5).or(p.z.greaterThan(through.z.sub(0.0008))).or(length(at.sub(through.xy)).greaterThan(through.w)); });
 
+// Printed plastic with no pictures of its own: one colour, darker in the folds so that the drawn lines of the face read.
+function plain({ plain: c, rough = 0.6 }, env) { const m = new THREE.MeshStandardNodeMaterial({ roughness: rough, metalness: 0, envMap: env, envMapIntensity: 0.35 }); m.colorNode = vec3(...c).mul(mix(0.03, 0.5, smoothstep(0.45, 0.93, attribute('open', 'float')))); return { m, files: [] }; }
 const pool = new Map(); // part number -> { job, users }
 async function shape(k, part) {
   const b = await (await fetch(`/guns/att/${String(k).padStart(2, '0')}.bin`)).arrayBuffer(), n = part.vertices, pos = new Float32Array(b, 0, n * 3), uv = new Float32Array(b, n * 12, n * 2), nor = new Int16Array(b, n * 20, n * 4), tan = new Int16Array(b, n * 28, n * 4), index = new Uint32Array(b, n * 36, part.indices), open = new Float32Array(n);
@@ -87,7 +90,7 @@ export class Attach {
   }
   options(i, slot) {
     if (NONE(i)) return []; const id = this.id, pick = (...l) => l.map((n) => id.indexOf(n)); let l = [];
-    if (slot === 'optic') l = PISTOL(i) ? pick('minired_4', 'minired5', 'reflex_1') : this.parts.flatMap((p, k) => (p.slot === 'optic' && (LONG(i) || this.does[k].zoom <= (SMG(i) || SHOT(i) ? 3.4 : 6)) ? [k] : []));
+    if (slot === 'optic') l = PISTOL(i) ? pick('minired_4', 'minired5', 'reflex_1', 'wojak') : this.parts.flatMap((p, k) => (p.slot === 'optic' && (LONG(i) || this.does[k].zoom <= (SMG(i) || SHOT(i) ? 3.4 : 6)) ? [k] : []));
     if (slot === 'muzzle') l = i === 7 || i === 8 || i === 16 ? [] : PISTOL(i) ? pick('sup6', 'sup30', 'comp12') : LONG(i) || LMG(i) ? pick('sup9', 'sup2', 'sup30', 'comp12', 'comp22', 'flash9', 'flash14') : SHOT(i) ? pick('sup2', 'sup30', 'comp22', 'melee1') : pick('sup9', 'sup2', 'sup30', 'comp12', 'comp22', 'flash9', 'flash14', 'melee1');
     if (slot === 'grip') l = PISTOL(i) || i === 4 || i === 8 || i === 9 || i === 10 || i === 50 ? [] : this.parts.flatMap((p, k) => (p.slot === 'grip' ? [k] : [])); // the pumps and the bare wooden stocks have no place for one
     if (slot === 'laser') l = i === 7 ? [] : PISTOL(i) ? pick('psflashlight', 'laser4') : pick('laser1', 'laser10');
@@ -100,7 +103,7 @@ export class Attach {
 
   // The gun's own numbers with its parts counted in. Same order as rack.json's kit: 2 rounds, 4 recoil, 5 aiming speed, 8 zoom.
   kit(i, base) {
-    let k = this.kits.get(i); if (k) return k; k = [...base]; Object.assign(k, { hip: 1, load: 1, flash: 1, blow: 1, quiet: false, beam: null });
+    let k = this.kits.get(i); if (k) return k; k = Object.assign([], base, { hip: 1, load: 1, flash: 1, blow: 1, quiet: false, beam: null });
     for (const n of Object.values(this.on[i] ?? {})) { const d = this.does[n]; k[4] *= d.kick ?? 1; k[5] *= d.ads ?? 1; k.hip *= d.hip ?? 1; k.load *= d.load ?? 1; k.flash *= d.flash ?? 1; k.blow *= d.blow ?? 1; if (d.quiet) k.quiet = true; if (d.beam) k.beam = d.beam; if (d.room) k[2] = Math.round(base[2] * d.room); if (d.zoom) k[8] = 1 - (Math.atan(Math.tan((28.5 * Math.PI) / 180) / d.zoom) * 360) / Math.PI / 57; }
     this.kits.set(i, k); return k;
   }
@@ -124,7 +127,7 @@ export class Attach {
     for (const [slot] of SLOTS) if (b.att[slot] && b.att[slot].k !== want[slot]) this.#off(b, slot);
     const fresh = await Promise.all(SLOTS.map(async ([slot]) => {
       const k = want[slot]; if (k === undefined || b.att[slot]) return null; const at = this.mount(b.i, k), p = this.parts[k]; if (!at) return null;
-      const [s, coats] = await Promise.all([this.#take(k), Promise.all(p.materials.map((e) => (SHAPE || e.mode === 'BLEND' || /Glass/.test(e.name) ? { m: new THREE.MeshBasicNodeMaterial({ visible: SHAPE }), files: [] } : finish(e, env))))]); return { slot, k, p, at, s, coats };
+      const [s, coats] = await Promise.all([this.#take(k), Promise.all(p.materials.map((e) => (SHAPE || e.mode === 'BLEND' || /Glass/.test(e.name) ? { m: new THREE.MeshBasicNodeMaterial({ visible: SHAPE }), files: [] } : e.plain ? plain(e, env) : finish(e, env))))]); return { slot, k, p, at, s, coats };
     }));
     for (const f of fresh) {
       if (!f) continue; if (b.att[f.slot] || (this.on[b.i] ?? {})[f.slot] !== f.k || b.gone) { this.#give(f.k); f.coats.forEach((c) => { c.m.dispose(); release(c.files); }); continue; } // changed again meanwhile
@@ -134,7 +137,7 @@ export class Attach {
       if (slot === 'mag' && g.j_mag2) put(main.clone(), M4().set(...g.j_mag2.m.flat(), 0, 0, 0, 1).multiply(M4().set(...g.j_mag1.m.flat(), 0, 0, 0, 1).invert()).multiply(seat), b.bones[g.j_mag2.bone]).name = 'spare';
       const e = (b.att[slot] = { k, slot, tag: at.tag, bone: g[at.tag].bone, seat, meshes, coats, does, part: p });
       if (at.gap > 0.12 && (slot === 'optic' || slot === 'grip') && !SHAPE) { const [lo, hi] = p.box, o = slot === 'optic'; e.rail = put(riser(at.gap, Math.max(lo[0], o ? -0.4 : -0.1), Math.min(hi[0], o ? 4 : 4.6), o, env), seat); e.rail.castShadow = true; }
-      if (slot === 'optic' && p.lens?.length && !SHAPE) { const last = p.lens.length - 1; p.lens.forEach((l, n) => { const rear = does.scope ? n === 0 : n === last, m = pane(rear ? does.mark : '', [...l.slice(0, 3), l[3], l[4]], { scope: does.scope, rear, edge: Math.tan(Math.atan(Math.tan((28.5 * Math.PI) / 180) / does.zoom) * does.fill) }), x = put(new THREE.Mesh(s.lens[n], m), seat); x.renderOrder = rear ? 4 : 3; if (rear) e.pane = m; }); e.lens = p.lens[does.scope ? 0 : last]; e.mouth = does.scope || does.tube ? p.lens[0] : null; }
+      if (slot === 'optic' && does.open) e.lens = p.lens[0]; else if (slot === 'optic' && p.lens?.length && !SHAPE) { const last = p.lens.length - 1; p.lens.forEach((l, n) => { const rear = does.scope ? n === 0 : n === last, m = pane(rear ? does.mark : '', [...l.slice(0, 3), l[3], l[4]], { scope: does.scope, rear, edge: Math.tan(Math.atan(Math.tan((28.5 * Math.PI) / 180) / does.zoom) * does.fill) }), x = put(new THREE.Mesh(s.lens[n], m), seat); x.renderOrder = rear ? 4 : 3; if (rear) e.pane = m; }); e.lens = p.lens[does.scope ? 0 : last]; e.mouth = does.scope || does.tube ? p.lens[0] : null; }
       if (p.tip) e.tip = V(...p.tip).applyMatrix4(seat);
       b.hide.add(slot === 'optic' ? 'sight' : slot);
     }
@@ -143,7 +146,7 @@ export class Attach {
   #off(b, slot) { const e = b.att[slot]; delete b.att[slot]; b.hide.delete(slot === 'optic' ? 'sight' : slot); for (const x of e.meshes) x.removeFromParent(); if (e.rail) { e.rail.geometry.dispose(); e.rail.material.dispose(); } for (const x of e.meshes) if (x !== e.rail && !Array.isArray(x.material)) x.material.dispose(); for (const c of e.coats) { c.m.dispose(); release(c.files); } this.#give(e.k); }
   strip(b) { b.gone = true; for (const slot of Object.keys(b.att ?? {})) this.#off(b, slot); }
   // The gun's own sights, muzzle device or magazine are left out while something else is in their place.
-  show(b) { b.shown = b.groups.filter((g) => !b.hide.has(g.kind)); if (!b.all) b.mesh.geometry.groups = b.shown; }
+  show(b) { b.shown = b.groups.filter((g) => !b.hide.has(g.kind) && (g.kind !== 'rail' || b.hide.has('sight'))); if (!b.all) b.mesh.geometry.groups = b.shown; }
 
   // Aiming through a fitted sight: how the gun has to lie for the middle of the glass to be before the eye. `turn` is Guns.place's own.
   aim(b, turn) {

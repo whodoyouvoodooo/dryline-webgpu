@@ -1,0 +1,15 @@
+// The gun on her back: it goes there when she takes her hands off it, hangs, swings with her, stays out of her back and comes back to the hands. And the
+// range keeps its plain movement: no vaults, wall runs, rolls or rope there.
+import { boot } from './boot.mjs';
+export default async (a) => {
+  const { run } = await boot(a);
+  const r = await run(`if(G.squad)G.squad.on=false;const P=G.player,B=G.body,H=G.holster,T=G.tricks,V=G.THREE.Vector3,bad=[],out={},ok=(n,x)=>{if(!x)bad.push(n)},real=P.boxes;G.first=false;
+    const back=()=>{const w=H.sizes.get(G.guns.now.i).pistol?'Hips':'Spine2',b=B.B(w),q=b.getWorldQuaternion(new G.THREE.Quaternion()).multiply(B.rest[w].q.clone().invert()),s=H.sizes.get(G.guns.now.i),c=s.pivot.clone().applyMatrix4(G.guns.root.matrixWorld).sub(b.getWorldPosition(new V()));return{d:c.length(),behind:c.dot(new V(0,0,-1).applyQuaternion(q))}};
+    for(const g of [0,6,11,37]){P.boxes=[];G.input.down.clear();G.free=false;G.guns.equip(g);G.trigger.live=g;P.p=[0,0,0];P.v=[0,0,0];G.look.yaw=0;for(let i=0;i<300&&G.guns.now?.i!==g;i++){G.frame(1/60);await new Promise(r=>setTimeout(r,20))}await sim(60);const n='gun '+g+' ';ok(n+'starts in her hands',H.t===0&&B.armed>.9);
+      G.free=true;let step=0,was=null;for(let i=0;i<50;i++){G.frame(1/60);const c=new V().setFromMatrixPosition(G.guns.root.matrixWorld);if(was)step=Math.max(step,c.distanceTo(was));was=c}await sim(50);const q=back();ok(n+'hangs on her back '+JSON.stringify(q),H.t===1&&G.guns.root.visible&&q.behind>.02&&q.d<.55);ok(n+'jumps there '+step,step<.2);ok(n+'hangs still '+H.swing,H.swing<.04);ok(n+'sling',H.sling.visible===(g===0||g===11));
+      G.input.down.add('KeyW').add('ShiftLeft');let most=0,least=9;for(let i=0;i<90;i++){G.frame(1/60);if(i>40){most=Math.max(most,H.swing);least=Math.min(least,back().behind)}}ok(n+'swings as she runs '+most,most>(g===6||g===37?.008:.03)&&most<.2);ok(n+'stays behind her '+least,least>.02);G.input.down.clear();await sim(90);
+      G.free=false;await sim(60);ok(n+'back in her hands',H.t===0&&B.armed>.9&&!H.sling.visible);out[g]={d:+q.d.toFixed(2),step:+step.toFixed(2),swing:+most.toFixed(3)}}
+    const box=(h,z=-6)=>({min:[-3,0,z-.5],max:[3,h,z],kind:'wall'});for(const h of [.9,2.2]){P.boxes=[box(h)];G.free=true;P.p=[0,0,0];P.v=[0,0,-6];G.look.yaw=0;G.input.down.add('KeyW');let act=0;for(let i=0;i<120;i++){if(i===30||i===45)G.input.hit.add('Space');G.frame(1/60);if(T.act||T.live)act++}ok('no parkour on the range at '+h+' ('+act+')',!act&&!P.parkour);G.input.down.clear()}
+    P.boxes=[];P.p=[0,6,0];P.v=[0,-.1,-6];P.ground=false;let act=0;for(let i=0;i<90;i++){G.frame(1/60);if(T.act)act++}ok('no roll on the range',!act&&P.ground);P.boxes=real;G.input.hit.add('AltLeft');G.input.down.add('AltLeft');G.look.pitch=.9;await sim(3);ok('no rope on the range',!G.rope.at);G.input.down.clear();return{bad,out}`);
+  console.log(JSON.stringify(r?.out ?? r)); if (!r?.bad || r.bad.length) { console.log('FAIL holster', JSON.stringify(r?.bad ?? r, null, 1)); process.exitCode = 1; } else console.log('PASS holster');
+};

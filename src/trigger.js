@@ -1,13 +1,17 @@
 // Firing, reloading, recoil and aiming. Timings and recoil shape ported from the Dryline FPS (game-24, trigger.js).
 // `pitch`, `yaw` and `recoil` are the aim's own recoil. The gun's and the camera's are in guns/handling.js.
-import { sidearm } from './guns/gun.js';
+import { sidearm, selective } from './guns/gun.js';
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), shotgun = (i) => i === 8 || i === 9 || (i >= 44 && i <= 47);
 
 export class Trigger {
   constructor(guns, say, hooks) {
-    this.guns = guns; this.say = say; this.hooks = hooks; this.live = -1; this.ammo = guns.kit.map((a) => a[2]);
+    this.guns = guns; this.say = say; this.hooks = hooks; this.live = -1; this.modes = {}; this.ammo = guns.kit.map((a) => a[2]);
     Object.assign(this, { zoom: 0, run: 0, move: 0, draw: 0, load: 0, check: 0, age: 8, left: 0, reloadTime: 1, shell: false, firstInsert: true, phase: 0, spread: 0, wait: 0, pv: 0, tac: 0, tap: 0, high: 0, breath: 1, rested: 0, stuck: 0, pitch: 0, yaw: 0, recoil: 0, hit: 0, travel: 0, heat: 0, burst: 0, held: 0, buffer: 0, lastStep: 0 });
   }
+
+  // One shot a pull, or as long as it is held. Each gun remembers how it was left.
+  auto(k = this.live) { return k >= 0 && (this.modes[k] ?? this.guns.kit[k][1] === 'AUTO'); }
+  select() { const k = this.live; if (k < 0 || !selective(k, this.guns.kit)) return false; this.modes[k] = !this.auto(k); this.held = 0; this.wait = Math.max(this.wait, 0.09); this.say('click', 0.34, this.modes[k] ? 1.75 : 1.5); return true; }
 
   #reload(k, more = false) {
     const c = this.guns.rack[k].clips; this.firstInsert = !more; this.check = 0; this.shell = k === 9 || k === 46 || k === 50;
@@ -42,6 +46,13 @@ export class Trigger {
       if (gap > (sp > 4.8 && beat ? (contact ? 1.5 : 4.55) : 3.14)) { this.lastStep = this.phase; this.say('step', (0.14 + this.run * 0.09) * (1 - 0.51 * w.low * Math.min(1, player.lowFX || 0)), 0.93 - 0.075 * this.run + Math.random() * 0.15); } }
   }
 
+  // A knife: cuts that alternate from side to side and end high to low, and a slower, deeper stab on the aim button.
+  #cut(dt, inp, player, a, k) {
+    this.travel = this.zoom = 0; this.left = a[2]; if (inp.stab) this.deep = 0.2; else this.deep = (this.deep ?? 0) - dt; const go = this.held > 0 || inp.fire, clips = this.guns.rack[k].clips;
+    if ((go || this.deep > 0) && this.wait <= 0 && this.draw < 0.12 && this.guns.wanted === k) { const heavy = this.deep > 0; this.turn = heavy ? 0 : this.age > 1.1 ? 0 : ((this.turn ?? 0) + 1) % 3; this.cut = heavy ? 'stab' : ['shoot1', 'slash2', 'slash3'][this.turn]; this.held = this.deep = this.check = this.draw = this.age = 0; this.buffer = 0.19; this.wait = heavy ? clips.stab[2] * 0.94 : a[3]; this.hooks.cut({ heavy, high: this.cut === 'slash3', stroke: this.cut }); }
+    const running = this.#going(dt, inp, player) && !this.buffer && this.age > 0.4; this.#sprint(dt, inp, running, player); this.run += (Number(running) - this.run) * (1 - Math.exp(-dt * (running ? 11 : 18))); if (running) this.check = 0; this.#stride(dt, player);
+  }
+
   step(dt, inp, player) {
     const g = this.guns, w = player.walk;
     if (g.current < 0) return;
@@ -63,15 +74,16 @@ export class Trigger {
       this.load = Math.max(0, this.load - dt);
       if (this.load <= 0) { this.left = this.shell ? this.left + 1 : a[2]; if (this.shell && this.left < a[2] && !inp.fire) this.#reload(k, true); }
       else if ((inp.press || (inp.fire && this.shell)) && this.left > 0 && this.load > 0.18) { this.load = 0; this.wait = 0.08; }
-    } else if ((inp.reload || (!this.left && this.wait <= 0)) && this.left < a[2] && this.draw <= 0) this.#reload(k);
+    } else if (a[1] !== 'BLADE' && (inp.reload || (!this.left && this.wait <= 0)) && this.left < a[2] && this.draw <= 0) this.#reload(k);
+    if (a[1] === 'BLADE') return this.#cut(dt, inp, player, a, k);
     const aim = inp.aim && !(k >= 37 && k <= 43) && this.load <= 0 && this.draw <= 0;
     this.travel = clamp(this.travel + (dt * a[5] * (pistol ? 1.22 : 1.08) * (aim ? 1 : -1.26)) / 3.52, 0, 1);
     this.zoom = this.travel * this.travel * (3 - 2 * this.travel);
     const running = this.#going(dt, inp, player) && !inp.aim && !this.buffer && this.age > 0.28;
     this.#sprint(dt, inp, running, player); this.run += (Number(running) - this.run) * (1 - Math.exp(-dt * (running ? 11 : 18))); if (running) this.check = 0;
-    if ((this.held > 0 || (inp.fire && a[1] === 'AUTO')) && this.left && this.load <= 0 && this.wait <= 0 && this.draw < 0.16 && this.run < 0.29 && g.wanted === k) {
-      this.held = 0; this.check = this.draw = 0; this.left--; this.wait = (k === 6 ? 0.108 : a[3]) + Math.max(-dt * 0.88, this.wait); this.age = 0;
-      this.hooks.shot({ pellets: shotgun(k) ? 9 : 1, spread: (a.hip ?? 1) * (1 - this.zoom) * (0.002 + 0.011 * this.move + 0.014 * this.spread), left: !!clips.left && this.left % 2 === 1, burst: this.burst + 1, power: a[4], zoom: this.zoom, last: this.left === 0 });
+    if ((this.held > 0 || (inp.fire && this.auto(k))) && this.left && this.load <= 0 && this.wait <= 0 && this.draw < 0.16 && this.run < 0.29 && g.wanted === k) {
+      this.held = 0; this.check = this.draw = 0; this.left--; this.wait = (k === 6 ? 0.108 : k === 67 && this.auto(k) ? 0.078 : a[3]) + Math.max(-dt * 0.88, this.wait); this.age = 0;
+      this.hooks.shot({ pellets: a.pellets ?? (shotgun(k) ? 9 : 1), spread: (a.spreads ?? 1) * (a.hip ?? 1) * (1 - this.zoom) * (0.002 + 0.011 * this.move + 0.014 * this.spread), left: !!clips.left && this.left % 2 === 1, burst: this.burst + 1, power: a[4], zoom: this.zoom, last: this.left === 0 });
       const kick = a[4] * (w.low > 0.45 ? 0.76 : 1) * (1 - 0.32 * this.zoom), limit = a[4] * 6; this.heat = Math.min(1, this.heat + 0.28); this.burst++;
       this.pitch = Math.min(limit, this.pitch + kick * (0.35 + 0.53 * this.heat) * (1 - this.pitch / limit));
       this.yaw = this.yaw * 0.83 + kick * (Math.sin(this.burst * 0.91 + k * 1.71) * 0.22 + (Math.random() - 0.5) * 0.045);

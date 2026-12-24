@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dryline: rooms</title><link rel="icon" href="data:,">
+<style>
+:root{--ink:#eef1ee;--dim:#a9b0ad;--hot:#ffb454;font:500 14px/1.35 Bahnschrift,"DIN Alternate","Segoe UI",sans-serif;color:var(--ink)}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#101416}canvas{display:block;outline:0}
+#lens{position:fixed;left:50%;bottom:34px;width:180px;margin-left:-90px;text-align:center;opacity:0;transition:opacity .4s;text-shadow:0 1px 3px #000c;pointer-events:none}#lens.on{opacity:1}#lens i{display:block;position:relative;height:3px;margin-top:6px;background:#0008;border-radius:2px}#lens i b{position:absolute;top:0;height:3px;background:var(--hot);border-radius:2px}
+#start{position:fixed;inset:0;display:grid;place-content:center;justify-items:start;gap:14px;padding:6vw;background:#101416e0;cursor:pointer}#start h1{margin:0;font-size:clamp(40px,7vw,84px);line-height:.95;font-weight:600}#start p{margin:0;max-width:52ch;color:var(--dim)}#start dl{display:grid;grid-template-columns:auto auto auto auto;gap:4px 18px;margin:0}#start dt{color:var(--hot)}#start dd{margin:0}a{color:var(--hot)}[hidden]{display:none!important}
+</style></head><body>
+<div id="lens"><span></span><i><b></b></i></div>
+<div id="start"><h1>Rooms</h1><p id="say">Starting</p><dl><dt>W A S D</dt><dd>Walk</dd><dt>Wheel up</dt><dd>Dolly zoom</dd><dt>Shift</dt><dd>Run</dd><dt>Wheel down</dt><dd>Fisheye</dd><dt>C</dt><dd>Crouch</dd><dt>Wheel click</dt><dd>Normal lens</dd><dt>Space</dt><dd>Hop</dd><dt>Right button</dt><dd>Swing the flashlight by hand</dd><dt>F or click</dt><dd>Flashlight on or off</dd><dt>Esc</dt><dd>Let go of the mouse</dd></dl><p><a href="/">Back to the range</a></p></div>
+<script type="module" src="/src/liminal/main.js"></script></body></html>

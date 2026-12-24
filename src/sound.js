@@ -4,8 +4,8 @@
 const FILES = {
   step: 'sfx-single-soft-boot-step-concrete-tap', click: 'sfx-short-dry-metallic-mechanical-switch-click',
   ping: 'sfx-short-bright-metal-target-ping', slide: 'sfx-short-cloth-slide-scuff-on-cement', whoosh: 'sfx-fast-cloth-throw-whoosh', brass: 'sfx-tiny-brass-shell-casing-tinkle-on-concrete',
-  vest: 'vest-thump', plate: 'plate-ring', crack: 'knuckle-crack', rifle: 'sfx-short-sharp-rifle-crack-outdoor-echo', screen: 'sfx-smoke-canister-pop-followed-by-five-seconds-of-pressurized-hiss',
-  boom: 'sfx-loud-grenade-explosion-deep-thump-crack-and-echo',
+  vest: 'vest-thump', pierce1: 'flesh-pierce-1', pierce2: 'flesh-pierce-2', pierce3: 'flesh-pierce-3', slit1: 'flesh-cut-1', slit2: 'flesh-cut-2', slit3: 'flesh-cut-3', punch1: 'flesh-blunt-1', punch2: 'flesh-blunt-2', punch3: 'flesh-blunt-3', plate: 'plate-ring', crack: 'knuckle-crack', rifle: 'sfx-short-sharp-rifle-crack-outdoor-echo', screen: 'sfx-smoke-canister-pop-followed-by-five-seconds-of-pressurized-hiss',
+  clank: 'sfx-short-metal-clank-concrete', rocket: 'sfx-fire-woosh-four-seconds-crackling-flames', boom: 'sfx-loud-grenade-explosion-deep-thump-crack-and-echo',
 };
 let ctx, out; const bufs = new Map(), jobs = new Map(), any = (l) => l[Math.floor(Math.random() * l.length)], span = ([a, b]) => a + Math.random() * (b - a);
 const fetchBuf = (key, url) => { if (!ctx || jobs.has(key)) return jobs.get(key); const j = fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b)).then((b) => bufs.set(key, b)).catch((e) => console.warn('sound', key, e)); jobs.set(key, j); return j; };
@@ -21,17 +21,25 @@ function play(key, { gain = 0.3, rate = 1, delay = 0, pan = 0, low = 0, cut = nu
   if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; n = n.connect(p); }
   n.connect(out); s.start(t); if (cut) { g.gain.setValueAtTime(gain, t + cut); g.gain.exponentialRampToValueAtTime(0.001, t + cut + 0.25); s.stop(t + cut + 0.3); } return { s, g };
 }
+// A sound file by its address, such as one a mod brings along. The first time, it plays as soon as it has arrived.
+export const clip = (url, o = {}) => { if (!ctx) return; if (bufs.has(url)) play(url, o); else fetchBuf(url, url)?.then(() => play(url, o)); };
 export const say = (name, gain = 0.3, rate = 1) => { play(name, { gain, rate }); };
 // A sound somewhere in the range: `d` metres off, `side` -1 left to 1 right. Far ones are quieter, duller and a little late.
 // Behind a wall only the low end comes through.
-export const away = (name, d, side, gain, rate = 1, wall = false) => { play(name, { gain: gain * Math.min(1, 9 / (d + 4)) * (wall ? 0.6 : 1), rate, pan: side * Math.min(0.75, d / 6), low: wall ? 850 : d > 6 ? 16000 / (1 + d * 0.05) : 0, delay: Math.min(0.15, d / 343) }); };
+export const away = (name, d, side, gain, rate = 1, wall = 0) => { play(name, { gain: gain * Math.min(1, 9 / (d + 4)) * (1 - 0.4 * Number(wall)), rate, pan: side * Math.min(0.75, d / 6), low: wall ? 850 * 5 ** (1 - Number(wall)) : d > 6 ? 16000 / (1 + d * 0.05) : 0, delay: Math.min(0.15, d / 343) }); };
+// The streets under the roofs, `k` how close the next car is, and the wind over them.
+let road; export function hum(k, wind = 0) { if (!ctx || (!road && !(k + wind))) return; if (!road) { const b = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate), a = b.getChannelData(0); let l = 0; for (let i = 0; i < a.length; i++) { l = l * 0.985 + (Math.random() * 2 - 1) * 0.12; a[i] = l; } for (let i = 0; i < 4000; i++) a[i] = a[i] * (i / 4000) + a[a.length - 4000 + i] * (1 - i / 4000); const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.loopEnd = 3 - 4000 / ctx.sampleRate; const low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter(), g = ctx.createGain(), w = ctx.createGain(); low.type = 'lowpass'; low.frequency.value = 210; high.type = 'bandpass'; high.frequency.value = 620; high.Q.value = 0.6; g.gain.value = w.gain.value = 0; s.connect(low).connect(g).connect(out); s.connect(high).connect(w).connect(out); s.start(); road = { g, w, high }; } road.g.gain.setTargetAtTime(0.5 * k, ctx.currentTime, 0.4); road.w.gain.setTargetAtTime(0.4 * wind, ctx.currentTime, 0.15); road.high.frequency.setTargetAtTime(420 + 700 * wind, ctx.currentTime, 0.2); }
 // Short sounds with no recording: a round into concrete or steel, one passing the ear, one whining off. Noise or a falling tone.
-let hiss; const SYNTH = { concrete: ['bandpass', 1500, 0.9, 0.07, 0.34], steel: ['bandpass', 3900, 7, 0.13, 0.5], pass: ['highpass', 3000, 0.7, 0.035, 0.42] };
+let hiss; const SYNTH = { concrete: ['bandpass', 1500, 0.9, 0.07, 0.34], steel: ['bandpass', 3900, 7, 0.13, 0.5], pass: ['highpass', 3000, 0.7, 0.035, 0.42], drip: ['bandpass', 950, 3.2, 0.035, 0.16], squelch: ['lowpass', 620, 4, 0.11, 0.3], crumble: ['bandpass', 620, 0.8, 0.2, 0.4], shatter: ['highpass', 4200, 2.5, 0.22, 0.4] };
 export function tick(kind, d, side, k = 1) {
   if (!ctx) return; const t = ctx.currentTime + Math.min(0.15, d / 343), g = ctx.createGain(), p = ctx.createStereoPanner(), [type, hz, q, len, loud] = SYNTH[kind] ?? ['', 0, 0, 0.42, 0.055], gain = loud * k * Math.min(1, 7 / (d + 3)); p.pan.value = side * Math.min(0.8, d / 4); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0008, t + len); let s;
   if (type) { if (!hiss) { hiss = ctx.createBuffer(1, ctx.sampleRate * 0.4, ctx.sampleRate); const a = hiss.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; } s = ctx.createBufferSource(); s.buffer = hiss; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = hz * (0.85 + Math.random() * 0.3); f.Q.value = q; s.connect(f).connect(g); }
   else { s = ctx.createOscillator(); s.type = 'triangle'; const f = 2100 + Math.random() * 1300; s.frequency.setValueAtTime(f, t); s.frequency.exponentialRampToValueAtTime(f * 0.38, t + len); s.connect(g); }
   g.connect(p).connect(out); s.start(t, type ? Math.random() * 0.2 : undefined); s.stop(t + len + 0.02);
+}
+// Thin steel singing for a moment: a drawn edge, a caught knife.
+export function ring(k = 1) {
+  if (!ctx) return; const t = ctx.currentTime, f0 = 2850 + Math.random() * 260; for (const [m, len, g] of [[1, 0.3, 0.03], [1.52, 0.22, 0.022], [2.37, 0.16, 0.016], [3.1, 0.1, 0.01]]) { const o = ctx.createOscillator(), a = ctx.createGain(); o.frequency.setValueAtTime(f0 * m * 1.012, t); o.frequency.exponentialRampToValueAtTime(f0 * m, t + len); a.gain.setValueAtTime(0.0001, t); a.gain.exponentialRampToValueAtTime(g * k, t + 0.006); a.gain.exponentialRampToValueAtTime(0.0001, t + len); o.connect(a).connect(out); o.start(t); o.stop(t + len + 0.02); }
 }
 // How deep the blow in the chest is, by class: hertz, length, loudness.
 const BODY = { pistol: [120, 0.09, 0.32], smg: [115, 0.08, 0.26], rifle: [92, 0.11, 0.42], marksman: [62, 0.2, 0.75], shotgun: [66, 0.19, 0.75], lmg: [82, 0.12, 0.5], launcher: [48, 0.3, 0.9] };

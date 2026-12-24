@@ -71,6 +71,13 @@ export class MotionMatcher {
     this.#rootAdjust(M.add(this.out.pos[0], d), this.out.rot[0]);
   }
 
+  // Carry on from another animation: the recorded stride whose feet are where these are and move as they do (the first 15 features).
+  join(feet) {
+    if (!this.query) return; const q = Float32Array.from(this.query); q.set(feet); const { index } = this.db.search(q, -1, 0, 20, 20, this.tag ?? 1); if (!(index >= 0)) return;
+    this.#transition(this.db.pose(index)); this.frameIndex = index; const o = this.off, n = o.pos.length; for (let i = 0; i < n; i++) { o.pos[i] = [0, 0, 0]; o.vel[i] = [0, 0, 0]; o.rot[i] = M.qid(); o.angvel[i] = [0, 0, 0]; } // nobody sees it change: the other one still covers it
+    this.curr = this.db.pose(index); this.#poseUpdate(0); this.last = null; this.answer = null; this.joined = this.tick; this.searchTimer = this.o.searchTime * 2; this.transitions++;
+  }
+
   #adopt(index, cost) {
     this.lastCost = cost;
     if (index === this.frameIndex || index < 0) return;
@@ -191,7 +198,7 @@ export class MotionMatcher {
       let asked = wrong ? Infinity : 0; const nf2 = db.nfeatures, at = this.frameIndex * nf2, tick = this.tick;
       for (let j = 0; j < nf2; j++) asked += ((query[j] - db.featOffset[j]) / db.featScale[j] - db.features[at + j]) ** 2;
       this.searches++;
-      this.gpu.search(query, this.frameIndex, penalty, tag).then((r) => { this.answer = { ...r, asked, tick, kind: tag }; }, (e) => { console.warn('GPU search off:', e); this.gpu = null; });
+      this.gpu.search(query, this.frameIndex, penalty, tag).then((r) => { if (!(tick <= this.joined)) this.answer = { ...r, asked, tick, kind: tag }; }, (e) => { console.warn('GPU search off:', e); this.gpu = null; });
       this.searchTimer = o.searchTime;
     }
     this.searchTimer -= dt;

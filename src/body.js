@@ -9,7 +9,7 @@ import { FootIK } from './footik.js';
 import { MotionMatcher } from './mm/controller.js';
 import { Gloves } from './gloves.js';
 import { U, SHOWS, kindOf, skin, cloth, head, tissue, ghost, glow } from './materials.js';
-import { runDrive, sideStep, freeArm } from './gait.js';
+import { leadOf, runDrive, sideStep, freeArm } from './gait.js';
 import { pelvis, legs } from './moves.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
@@ -164,27 +164,27 @@ export class Body {
     if (player.tune && kind === 1 && !player.sprinting && !busy) rate *= 1 + (player.tune.tempo - 1) * THREE.MathUtils.smoothstep(sp, 2, 5);
     rate *= this.tempo ?? 1; // no two of the squad keep exactly the same time
     const vel = busy ? [0, 0] : [v[0] / s / rate, v[2] / s / rate];
-    this.acc += Math.min(dt, 0.1) * rate;
-    while (this.acc >= 1 / 60) { mm.keep(); mm.update(1 / 60, { vel, camYaw: look.yaw, strafe: facing && !player.sprinting, run: true, tag: kind, idle: !!lively && player.ground && sp < 0.12 && kind === 1 && w.low < 0.1 && !busy }); this.acc -= 1 / 60; const ago = this.acc / rate; mm.follow([(player.p[0] - v[0] * ago) / s, (player.p[2] - v[2] * ago) / s], vel); } // where the player was at that step, not where this frame ends
-    const R = this.retarget; R.groundOffset = player.p[1]; R.apply(mm.between(this.acc * 60, [player.p[0] / s, 0, player.p[2] / s])); const strike = !!this.strikes?.over(this, player, look.yaw, this.seen);
+    this.acc += Math.min(dt, 0.1) * rate; const hipYaw = look.yaw - (this.hipLead = leadOf(this, dt, player, look, facing && !busy && kind === 1, sp));
+    while (this.acc >= 1 / 60) { mm.keep(); mm.update(1 / 60, { vel, camYaw: hipYaw, strafe: facing && !player.sprinting, run: true, tag: kind, idle: !!lively && player.ground && sp < 0.12 && kind === 1 && w.low < 0.1 && !busy }); this.acc -= 1 / 60; const ago = this.acc / rate; mm.follow([(player.p[0] - v[0] * ago) / s, (player.p[2] - v[2] * ago) / s], vel); } // where the player was at that step, not where this frame ends
+    const R = this.retarget; R.groundOffset = player.p[1]; R.apply(mm.between(this.acc * 60, [player.p[0] / s, 0, player.p[2] / s])); const leap = this.leaps ? (this.leaps.step(dt, this, player, look.yaw, facing), this.leaps.over(this, player, this.seen)) : false, soft = 1 - (this.leaps?.on ?? 0), strike = !!this.strikes?.over(this, player, look.yaw, this.seen) || leap;
     const hips = this.B('Hips'), F = this.feet, held = F.capture(), low = w.low, fp = w.floorPose, fwd = turnY(look.yaw + Math.PI), slide = w.glide || 0;
     hips.updateMatrixWorld(true);
     const hp = wp(hips); if (lively) { runDrive(this, dt, player, look, facing, held, hp, sp); sideStep(this, dt, player, look, facing, held, hp, sp, fwd); }
-    hp.y -= Math.max(0, 0.36 * low - Math.max(0, this.stand + player.p[1] - hp.y)) * (1 - fp) + 0.1 * w.dip * (1 - fp);
+    hp.y -= Math.max(0, 0.36 * low - Math.max(0, this.stand + player.p[1] - hp.y)) * (1 - fp) + 0.1 * w.dip * (1 - fp) * (this.seen ? 1 : soft);
     const hard = (this.hard = THREE.MathUtils.damp(this.hard || 0, player.high || 0, 9, dt)) * (this.driveRun || 0); // all out: the pelvis tips forward too, and turns with the leading leg
     if (hard > 0.01) { setWorld(hips, turnY(look.yaw + Math.PI - 0.2 * hard * (this.swingRun || 0)).multiply(turnX(0.2 * hard)).multiply(turnY(-look.yaw - Math.PI)).multiply(wq(hips))); hp.y -= 0.02 * hard; }
     pelvis(this, dt, player, look, hp);
     hips.position.copy(hips.parent.worldToLocal(hp)); hips.updateMatrixWorld(true);
     const air = !player.ground && !fp; this.air = THREE.MathUtils.damp(this.air || 0, air ? 1 : 0, 12, dt);
-    if (air) held.forEach((h, i) => { const l = (i ? 0.2 : 0.1) * this.air; h.heel.y += l; h.toe.y += l * 0.7; });
+    if (air) held.forEach((h, i) => { const l = (i ? 0.2 : 0.1) * this.air * soft; h.heel.y += l; h.toe.y += l * 0.7; });
     F.groundOffset = player.p[1]; F.air = air; F.groundAt = (x, z) => player.floorAt(x, z, player.p[1] + 0.33); F.slopeAlign = 0;
     if (fp < 0.5) { const i = mm.frameIndex * this.db.ncontacts, c = this.db.contacts; F.apply(strike || air || slide > 0.3 || (this.sideBlend ?? 0) > 0.035 ? [0, 0] : [c[i], c[i + 1]], dt); } else F.resetContacts();
-    legs(this, player);
+    legs(this, player); this.tricks?.step(dt, this, this.seen, player); this.tricks?.over(this, player, dt);
   }
 
   // Chest, neck and head come round to where the player looks. Leaves this.eye.
   aim(dt, look, w) {
-    const B = this.B, R = this.rest, fp = w.floorPose; this.t += dt; this.armed = THREE.MathUtils.damp(this.armed, w.armed, 8, dt);
+    const B = this.B, R = this.rest, fp = w.floorPose; this.t += dt; const tr = this.tricks, laid = tr?.on > 0 ? ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head'].map((n) => [B(n), B(n).quaternion.clone()]) : null; this.armed = THREE.MathUtils.damp(this.armed, tr?.put ? 0 : w.armed, tr?.put ? 24 : 8, dt);
     const drive = (this.driveRun || 0) * (1 - w.zoom), base = turnY(look.yaw + Math.PI), blade = (w.twist || 0) + 0.05 + 0.45 * this.armed * (1 - 0.35 * fp) - drive * (0.19 + 0.18 * w.run + 0.092 * (this.swingRun || 0)), sit = w.sit || 0, up = 0.09 + 0.28 * w.low * (1 - sit) + 0.14 * w.run + drive * (0.105 + 0.048 * w.run + 0.2 * (w.high || 0)), lean = THREE.MathUtils.lerp(up + sit * (-0.36 + 0.2 * w.zoom - up), w.back ? -0.62 : 1.13 + 0.12 * (w.dip || 0), fp);
     const goal = base.clone().multiply(turnY(-blade)).multiply(turnX(-look.pitch * (w.box ? 0.78 : 0.5) * (1 - fp) + lean + (0.008 + 0.016 * (w.tired || 0)) * Math.sin(this.breath = (this.breath || 0) + dt * (1.7 + 4 * (w.tired || 0))))), inv = goal.clone().invert();
     [['Spine', 0.34], ['Spine1', 0.5], ['Spine2', 1]].forEach(([n, f]) => {
@@ -198,6 +198,7 @@ export class Body {
     this.glance = THREE.MathUtils.damp(this.glance ?? 0, Math.abs(off) < 1.9 ? clamp(off, -1.1, 1.1) : 0, 7, dt); this.nod = THREE.MathUtils.damp(this.nod ?? 0, Math.abs(off) < 1.9 ? clamp(look.pitch, -0.7, 0.6) : 0, 7, dt);
     const loose = turnY(Math.atan2(chest.x, chest.z) + this.glance).multiply(turnX(-this.nod * 0.8)), gaze = w.studio ? 0 : 0.75;
     for (const [n, f] of [['Neck', 0.5], ['Head', 1]]) { const b = B(n), q = wq(b), g = face.clone().multiply(R[n].q), l = q.clone().slerp(loose.clone().multiply(R[n].q), f * gaze); setWorld(b, l.slerp(g, f * (w.box ? 1 : 1 - free))); }
+    if (laid) { laid.forEach(([b, q]) => b.quaternion.slerp(q, tr.on)); laid[0][0].updateMatrixWorld(true); } // in a vault or a roll the recorded back and neck are kept
     if (free > 0.01) for (const A of this.arm) A.curl.forEach((js, n) => js.forEach(({ b, l, axis }, j) => { // a loose hand, closing with speed
       const c = (n === 4 ? 0.1 : [0.2, 0.27, 0.33, 0.38][n] * [1, 1.15, 0.8][j]) * (1 + 1.5 * w.pace) + 0.04 * Math.sin(this.t * 0.9 + n * 0.7 + A.k * 2);
       b.quaternion.copy(l).multiply(Q().setFromAxisAngle(axis, c));
@@ -228,40 +229,69 @@ export class Body {
   }
 
   // How far each arm falls short of the gun, with the shoulder's give counted in. The gun then comes in by that much.
-  reach(guns, dt) {
-    if (this.armed < 0.02 || !guns.now) return 0;
+  // `most`: while a gun is being drawn its support hand starts far off, which is no reason to haul the gun back.
+  reach(guns, dt, most = 0.42) {
+    if (this.armed < 0.02 || !guns.now) return 0; const need = this.short(guns);
+    this.pull = clamp(this.pull + (need > 0 ? need * 1.15 : Math.max(need, -0.04) * (1 - Math.exp(-dt * 7))), 0, most);
+    return this.pull < most ? need : 0;
+  }
+  short(guns) {
     let need = -1;
     for (const A of this.arm) {
       if (!A.k && guns.release > 0.08) continue; const { goal } = this.hold(guns, A.k);
       const b = wp(A.sh), S = wp(A.up).sub(b); S.applyQuaternion(Q().slerp(swing(S, goal.clone().sub(b)), 0.38)).add(b);
       need = Math.max(need, S.distanceTo(goal) - (A.a + A.b) * 0.985);
     }
-    this.pull = clamp(this.pull + (need > 0 ? need * 1.15 : Math.max(need, -0.04) * (1 - Math.exp(-dt * 7))), 0, 0.42);
     return need;
+  }
+
+  // Reloading: a hand that is about to go further than its arm does brings the gun in beforehand, evenly, instead of with a jerk.
+  foresee(guns, p, left, whole, dt) {
+    let v = 0; for (const t of [0.05, 0.1, 0.15, 0.21]) { if (t >= left) break; guns.animate(p.clip, p.at + t / whole, 1); guns.place(this.eye, p, this.pull); v = Math.max(v, (this.short(guns) * 1.15) / t); }
+    this.pull = Math.min(0.42, this.pull + v * dt);
+  }
+
+  // A gun just taken up: how far in it is held at rest, so that it is drawn straight to its place.
+  settle(guns, p) {
+    this.pull = 0; guns.animate('idle', 0, 1); guns.place(this.eye, p, 0);
+    for (let k = 0; k < 12 && this.reach(guns, 0) > 0.001; k++) guns.place(this.eye, p, this.pull);
+    return (this.rested = this.pull);
+  }
+
+  // A pair: each pistol stays with its hand, so where the arm runs out the pistol comes to the hand.
+  join(guns) {
+    if (this.armed < 0.02 || !guns.now?.frames) return;
+    for (const A of this.arm) {
+      const { goal } = this.hold(guns, A.k), b = wp(A.sh), S = wp(A.up).sub(b); S.applyQuaternion(Q().slerp(swing(S, goal.clone().sub(b)), 0.3)).add(b);
+      const d = goal.clone().sub(S), over = d.length() - (A.a + A.b) * 0.97; if (over > 0) guns.shift(A.k, d.normalize().multiplyScalar(-over));
+    }
+  }
+
+  // One arm to a wrist: `goal` in the world, `handq` the hand's turn there, `hint` where the elbow would go, `w` how much of it.
+  limb(A, goal, handq, hint, w) {
+    A.sh.quaternion.slerp(this.rest[A.s + 'Shoulder'].l, w); A.sh.updateMatrixWorld(true); // reach: the shoulder gives a little before the arm runs out
+    let S = wp(A.up), d = S.distanceTo(goal); const L = A.a + A.b, base = wp(A.sh);
+    const give = clamp((d - L * 0.86) / (L * 0.25), 0, 1) * 0.38 * w;
+    if (give > 0) { const q = Q().slerp(swing(S.clone().sub(base), goal.clone().sub(base)), give); setWorld(A.sh, q.multiply(wq(A.sh))); S = wp(A.up); d = S.distanceTo(goal); }
+    const dir = goal.clone().sub(S).normalize(), D = clamp(d, Math.abs(A.a - A.b) + 0.02, L * 0.998), x = (A.a * A.a - A.b * A.b + D * D) / (2 * D), y = Math.sqrt(Math.max(0, A.a * A.a - x * x));
+    // elbow: towards the original forearm, and always somewhat down and out
+    const side = hint.clone().addScaledVector(dir, -hint.dot(dir)).normalize(), elbow = S.clone().addScaledVector(dir, x).addScaledVector(side, y), wrist = S.clone().addScaledVector(dir, D);
+    const upq = wq(A.up), upg = swing(wp(A.fore).sub(S), elbow.clone().sub(S)).multiply(upq); setWorld(A.up, upq.clone().slerp(upg, w));
+    const foq = wq(A.fore), s2 = swing(wp(A.hand).sub(wp(A.fore)), wrist.clone().sub(wp(A.fore))).multiply(foq);
+    setWorld(A.fore, foq.clone().slerp(s2, w));
+    // half of the hand's roll goes into the forearm, as the radius turns over the ulna
+    const ax = wp(A.hand).sub(wp(A.fore)).normalize(), rel = handq.clone().multiply(wq(A.hand).invert()), tw = Q(), pr = ax.clone().multiplyScalar(V(rel.x, rel.y, rel.z).dot(ax)); tw.set(pr.x, pr.y, pr.z, rel.w); if (tw.lengthSq() > 1e-6) { tw.normalize(); if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w); setWorld(A.fore, Q().slerp(tw, 0.5 * w).multiply(wq(A.fore))); }
+    setWorld(A.hand, wq(A.hand).slerp(handq, w));
   }
 
   // Both hands onto the gun: knuckles meet the original hands' knuckles, then each finger follows its original.
   grip(guns) {
     if (this.armed < 0.02 || !guns.now) return;
     for (const A of this.arm) {
-      const loose = guns.release || 0, w = this.armed * (A.k ? 1 : 1 - loose); if (!A.k && loose > 0.01) freeArm(this, A, loose); // tactical sprint: the support arm runs along
+      const loose = guns.release || 0, w = this.armed * (A.k ? 1 : 1 - loose); if (!A.k && loose > 0.01 && !(this.tricks?.on > 0.3)) freeArm(this, A, loose); // tactical sprint: the support arm runs along
       if (w < 0.005) { A.curl.forEach((js, n) => js.forEach(({ b, l, axis }, j) => b.quaternion.copy(l).multiply(Q().setFromAxisAngle(axis, n === 4 ? [0.42, 0.26, 0.22][j] : [0.92, 1.17, 0.67][j])))); continue; }
       const { h, goal, q: handq, fit } = this.hold(guns, A.k), f = h.fingers;
-      // reach: the shoulder gives a little before the arm runs out
-      A.sh.quaternion.slerp(this.rest[A.s + 'Shoulder'].l, w); A.sh.updateMatrixWorld(true);
-      let S = wp(A.up), d = S.distanceTo(goal); const L = A.a + A.b, base = wp(A.sh);
-      const give = clamp((d - L * 0.86) / (L * 0.25), 0, 1) * 0.38 * w;
-      if (give > 0) { const q = Q().slerp(swing(S.clone().sub(base), goal.clone().sub(base)), give); setWorld(A.sh, q.multiply(wq(A.sh))); S = wp(A.up); d = S.distanceTo(goal); }
-      const dir = goal.clone().sub(S).normalize(), D = clamp(d, Math.abs(A.a - A.b) + 0.02, L * 0.998), x = (A.a * A.a - A.b * A.b + D * D) / (2 * D), y = Math.sqrt(Math.max(0, A.a * A.a - x * x));
-      // elbow: towards the original forearm, and always somewhat down and out
-      const out = V(A.k ? -1 : 1, 0, 0).applyQuaternion(wq(this.B('Spine2')).multiply(this.rest.Spine2.q.clone().invert())), hint = h.elbow.clone().sub(h.sleeve).normalize().multiplyScalar(0.6).addScaledVector(out, 0.35).add(V(0, -0.75, 0));
-      const side = hint.addScaledVector(dir, -hint.dot(dir)).normalize(), elbow = S.clone().addScaledVector(dir, x).addScaledVector(side, y), wrist = S.clone().addScaledVector(dir, D);
-      const upq = wq(A.up), upg = swing(wp(A.fore).sub(S), elbow.clone().sub(S)).multiply(upq); setWorld(A.up, upq.clone().slerp(upg, w));
-      const foq = wq(A.fore), s2 = swing(wp(A.hand).sub(wp(A.fore)), wrist.clone().sub(wp(A.fore))).multiply(foq);
-      setWorld(A.fore, foq.clone().slerp(s2, w));
-      // half of the hand's roll goes into the forearm, as the radius turns over the ulna
-      const ax = wp(A.hand).sub(wp(A.fore)).normalize(), rel = handq.clone().multiply(wq(A.hand).invert()), tw = Q(), pr = ax.clone().multiplyScalar(V(rel.x, rel.y, rel.z).dot(ax)); tw.set(pr.x, pr.y, pr.z, rel.w); if (tw.lengthSq() > 1e-6) { tw.normalize(); if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w); setWorld(A.fore, Q().slerp(tw, 0.5 * w).multiply(wq(A.fore))); }
-      setWorld(A.hand, wq(A.hand).slerp(handq, w));
+      this.limb(A, goal, handq, h.elbow.clone().sub(h.sleeve).normalize().multiplyScalar(0.6).addScaledVector(V(A.k ? -1 : 1, 0, 0).applyQuaternion(wq(this.B('Spine2')).multiply(this.rest.Spine2.q.clone().invert())), 0.35).add(V(0, -0.75, 0)), w);
       // fingers point the way the original's do as seen from its own palm, then close onto the surface
       const joints = this.fingersAt(A, f, new THREE.Matrix4().makeRotationFromQuaternion(fit ? this.palm(guns, A) : handq));
       A.fingers.forEach((bs, n) => bs.forEach((b, j) => {

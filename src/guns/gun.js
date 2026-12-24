@@ -4,8 +4,9 @@
 // body's eyes, and its hand bones are read out so the body's own arms can hold it.
 import * as THREE from 'three/webgpu';
 import { finish, looks, release, start, hot } from './finish.js';
-import { alignment, serviceFrame } from './tables.js';
+import { alignment, serviceFrame, kin, blade } from './tables.js';
 import { Attach } from './attach.js';
+import { irons, lifted } from './irons.js';
 
 const ALONE = new URLSearchParams(globalThis.location?.search ?? '').has('alone'); // tests: don't fetch the guns next to this one
 const SHAPE = new URLSearchParams(globalThis.location?.search ?? '').has('shape'); // tools/bake-grips.mjs: no textures
@@ -15,7 +16,17 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const V = (...a) => new THREE.Vector3(...a);
 const rot = (a, x, y) => [Math.cos(a) * x - Math.sin(a) * y, Math.sin(a) * x + Math.cos(a) * y];
 export const turn = (p, x, y, z) => { const s = rot(p.roll, x, y), t = rot(-p.pitch, s[1], z), h = rot(-p.yaw, s[0], t[1]); return [h[0], t[0], h[1]]; }; // x right, y up, z ahead
-export const sidearm = (i) => i === 6 || i === 7 || (i >= 32 && i <= 43);
+// Rifles and submachine guns with a selector: machine guns only know one way, the rest one shot at a time.
+export const selective = (i, kit) => i === 67 || (kit[i][1] === 'AUTO' && ![12, 13, 44, 68].includes(i) && !(i >= 55 && i <= 60));
+export const sidearm = (i) => i === 6 || i === 7 || (i >= 32 && i <= 43) || blade(i);
+
+// How a gun is held so that its own rear sight and front post both lie on the eye's axis, upright. The rear sight comes no nearer than NEAR inches.
+const NEAR = 10, aimed = {};
+export const ironed = (i) => aimed[i] ??= (() => {
+  const e = irons[i]; if (!e) return null; const flip = (v) => V(-v[0], v[1], v[2]), d = flip(e[1]).sub(flip(e[0])).normalize(), u = flip(e[2]); u.addScaledVector(d, -u.dot(d)).normalize();
+  const side = u.clone().cross(d), pitch = Math.asin(u.z), p = { pitch, roll: Math.atan2(u.x, u.y), yaw: Math.asin(side.z / Math.cos(pitch)) }, r = turn(p, -e[0][0], e[0][1], e[0][2] - 10);
+  const z = Math.max(kin(i) >= 15 ? 1.52 : -0.08, NEAR - r[2] - 10); return { ...p, x: -r[0], y: -r[1], z, near: z + r[2] + 10 }; // near: from the eye to the rear sight
+})();
 
 export class Guns {
   static async load(table, renderer, env) { const [grips, , attach] = await Promise.all([fetch('/guns/grips.json').then((r) => (r.ok ? r.json() : null)).catch(() => null), start(renderer), Attach.load().catch((e) => { console.warn('attachments', e); return null; })]), g = new Guns(table, env); g.grips = grips; g.attach = attach; return g; }
@@ -59,7 +70,10 @@ export class Guns {
       si[v * 4] = b; sw[v * 4] = 1;
       if (raw[o + 5] & 0x8000) { hand[v] = 1; if (!handBones.has(b)) handBones.set(b, []); handBones.get(b).push(v); }
     }
-    const first = n * 6, coatOf = new Uint8Array(n), KINDS = ['', 'sight', 'muzzle', 'mag'], index = look.materials.map(() => KINDS.map(() => [])), g = new THREE.BufferGeometry(), kindOf = this.#kinds(i, look.materials, pos, si);
+    for (const l of lifted[i] ?? []) for (const [a, c] of l.runs) for (let v = a; v < a + c; v++) { // a quarter turn about its pin: what points back points up
+      const o = v * 3, q = v * 4, y = pos[o + 1] - l.at[1], z = pos[o + 2] - l.at[2]; pos[o + 1] = l.at[1] - z; pos[o + 2] = l.at[2] + y; for (const s of [nor, tan]) { const k = s[q + 1]; s[q + 1] = -s[q + 2]; s[q + 2] = k; }
+    }
+    const first = n * 6, coatOf = new Uint8Array(n), KINDS = ['', 'sight', 'muzzle', 'mag', 'rail'], index = look.materials.map(() => KINDS.map(() => [])), g = new THREE.BufferGeometry(), kindOf = this.#kinds(i, look.materials, pos, si);
     for (const [a, c, k] of look.runs) coatOf.fill(k, a, a + c);
     for (let k = 0; k < info.count; k += 3) { const a = raw[first + k]; if (!hand[a]) index[coatOf[a]][kindOf(coatOf[a], a, raw[first + k + 1], raw[first + k + 2])].push(a, raw[first + k + 1], raw[first + k + 2]); }
     let at0 = 0; const groups = []; index.forEach((kinds, k) => kinds.forEach((l, n) => { if (l.length) groups.push({ start: at0, count: l.length, materialIndex: k, kind: KINDS[n] }); at0 += l.length; })); g.groups = groups;
@@ -72,39 +86,46 @@ export class Guns {
     const holder = new THREE.Group(); holder.add(...bones, mesh);
     mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
     mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
-    return { info, i, holder, groups, looks: coats.map((c) => c.look), files: coats.flatMap((c) => c.files), bones, mesh, nb, rows: f, row0: first + info.count, ...this.#parts(raw, pos, hand, n, nb), hands: this.#hands(handBones, pos) };
+    return { info, i, holder, groups, looks: coats.map((c) => c.look), files: coats.flatMap((c) => c.files), bones, mesh, nb, rows: f, row0: first + info.count, ...this.#parts(raw, pos, hand, n, nb, !!info.clips.left, info.spin?.with), hands: this.#hands(handBones, pos) };
   }
 
-  // Which triangles belong to something that can come off: 1 the gun's own sights, 2 whatever sits past the muzzle's thread, 3 the magazine.
+  // Which triangles belong to something that can come off: 1 the gun's own sights, 2 whatever sits past the muzzle's thread, 3 the magazine,
+  // 4 a rail that only an optic needs and that would stand in front of the gun's own sights.
   #kinds(i, materials, pos, si) {
-    const t = this.attach?.guns[i]; if (!t) return () => 0; const sight = materials.map((m) => /sights?(_|$)|sight_tritvial/.test(m.name) && !/rail/.test(m.name)), mag = materials.map((m) => !!t.mag?.mats.includes(m.name)), s = t.tag_silencer, inv = s && new THREE.Matrix4().set(...s.m.flat(), 0, 0, 0, 1).invert(), v = V(), past = (a) => { v.fromArray(pos, a * 3).applyMatrix4(inv); return v.x > -0.03 && v.y * v.y + v.z * v.z < 1.7; };
-    return (k, a, b, c) => (mag[k] && (si[a * 4] === t.j_mag1?.bone || si[a * 4] === t.j_mag2?.bone) ? 3 : sight[k] ? 1 : inv && past(a) && past(b) && past(c) ? 2 : 0);
+    const t = this.attach?.guns[i]; if (!t) return () => 0; const sight = materials.map((m) => /sights?(_|$)|sight_tritvial/.test(m.name) && !/rail/.test(m.name)), mag = materials.map((m) => !!t.mag?.mats.includes(m.name)), rail = materials.map((m) => /^(uzi_sight_rail|asval_siderail|sks_rail|renetti_railmount)$/.test(m.name)), s = t.tag_silencer, inv = s && new THREE.Matrix4().set(...s.m.flat(), 0, 0, 0, 1).invert(), v = V(), past = (a) => { v.fromArray(pos, a * 3).applyMatrix4(inv); return v.x > -0.03 && v.y * v.y + v.z * v.z < 1.7; };
+    return (k, a, b, c) => (mag[k] && (si[a * 4] === t.j_mag1?.bone || si[a * 4] === t.j_mag2?.bone) ? 3 : rail[k] ? 4 : sight[k] ? 1 : t.past ? (si[a * 4] === 1 && si[b * 4] === 1 ? 2 : 0) : inv && past(a) && past(b) && past(c) ? 2 : 0);
   }
 
   // The pack parks spare rounds and magazines beside the gun, out of the old camera's sight. Out in the
   // world they would hang in the air, so each part is only drawn along the bore
-  // (sights, stock, bolt), beside the main part, or near a hand.
-  #parts(raw, pos, hand, n, nb) {
-    const box = Array.from({ length: nb }, () => new THREE.Box3()), count = new Array(nb).fill(0), v = V();
+  // (sights, stock, bolt), beside the main part, or near a hand. A pair is reloaded with both hands full, down by the hips and
+  // out of the old camera's sight: there a part is only drawn while it sits in one of the two pistols.
+  // `spin`: the largest part of a minigun is its barrels, which turn; its body is the main part.
+  #parts(raw, pos, hand, n, nb, pair, spin) {
+    const box = Array.from({ length: nb }, () => new THREE.Box3()), all = box.map((b) => b.clone()), count = new Array(nb).fill(0), v = V();
+    for (let i = 0; i < n; i++) all[raw[i * 6 + 3] >>> 24].expandByPoint(v.fromArray(pos, i * 3)); const mids = all.map((b) => (b.isEmpty() ? null : b.getCenter(V())));
     for (let i = 0; i < n; i++) if (!hand[i]) { const b = raw[i * 6 + 3] >>> 24; box[b].expandByPoint(v.fromArray(pos, i * 3)); count[b]++; }
     const parts = box.flatMap((b, i) => (count[i] ? [{ b: i, c: b.getCenter(V()) }] : []));
-    const main = parts.reduce((m, p) => { const s = box[p.b].getSize(V()).length(); return s > m.s ? { b: p.b, s } : m; }, { s: -1 }).b;
-    return { parts: parts.filter((p) => p.b !== main), main, body: box[main].clone().expandByScalar(3.5) };
+    let main = parts.reduce((m, p) => { const s = box[p.b].getSize(V()).length(); return s > m.s ? { b: p.b, s } : m; }, { s: -1 }).b;
+    if (spin !== undefined) main = spin; const twin = pair && parts.filter((p) => Math.sign(p.c.x) !== Math.sign(box[main].getCenter(V()).x)).reduce((m, p) => { const s = box[p.b].getSize(V()).length(); return s > m.s ? { b: p.b, s } : m; }, { s: -1 }).b;
+    return { mids, parts: parts.filter((p) => p.b !== main && p.b !== twin), main, body: box[main].clone().expandByScalar(3.5), frames: pair ? [main, twin].map((b) => ({ b, box: box[b].clone().expandByScalar(1.6) })) : null };
   }
 
   #stow(g) {
+    if (g.frames) { const seats = g.frames.map((f) => ({ box: f.box, inv: g.bones[f.b].matrix.clone().invert() })), v = V(); g.stowed = 0; for (const { b, c } of g.parts) { const m = g.bones[b].matrix; v.copy(c).applyMatrix4(m); if (!seats.some((s) => s.box.containsPoint(v.clone().applyMatrix4(s.inv)))) { m.makeScale(0, 0, 0); g.stowed++; } } return; }
     const inv = g.bones[g.main].matrix.clone().invert(), hands = g.hands.map((h) => h.fingers[1].pts[0].clone().applyMatrix4(g.bones[h.hand].matrix)); let hid = 0;
     for (const { b, c } of g.parts) {
-      const m = g.bones[b].matrix, p = c.clone().applyMatrix4(m), pair = g.info.clips.left;
+      if (b === g.info.spin?.bone) continue; // long barrels, far ahead of the rest
+      const m = g.bones[b].matrix, p = c.clone().applyMatrix4(m);
       const h = p.clone().applyMatrix4(inv), f = g.info.flash;
-      if (pair || g.body.containsPoint(h) || (Math.abs(h.x - f[0]) < 1.5 && h.y > f[1] - 3.4 && h.y < f[1] + 3.4 && h.z > -6 && h.z < f[2] + 4) || hands.some((h) => h.distanceTo(p) < 5.5)) continue;
+      if (g.body.containsPoint(h) || (Math.abs(h.x - f[0]) < 1.5 && h.y > f[1] - 3.4 && h.y < f[1] + 3.4 && h.z > -6 && h.z < f[2] + 4) || hands.some((h) => h.distanceTo(p) < 5.5)) continue;
       m.makeScale(0, 0, 0); hid++;
     }
     g.stowed = hid;
   }
 
   // Rest joints of the bundle's two hands, from the little glove tubes skinned to each bone:
-  // hand, forearm, then index, middle, ring, little, thumb as tip, middle, base. Same in all 67 guns.
+  // hand, forearm, then index, middle, ring, little, thumb as tip, middle, base. Same in every bundle.
   #hands(groups, pos) {
     const ids = [...groups.keys()].sort((a, b) => a - b), at = (v) => V(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
     const mean = (l) => l.reduce((s, v) => s.add(at(v)), V()).divideScalar(l.length);
@@ -136,26 +157,47 @@ export class Guns {
       if (this.wanted !== i) return;
       if (b.all) this.#warmed(b); this.root.clear(); this.root.add(b.holder); this.now = b; this.current = i; hot.value.set(b.info.flash[0], b.info.flash[1], b.info.flash[2]);
       if (!ALONE) for (const d of [1, -1]) this.#bundle((i + d + this.rack.length) % this.rack.length).then((x) => { if (!x.all && !x.warm && !this.queue.includes(x)) this.queue.push(x); }, () => {});
-      for (const [k, job] of this.cache) if (Math.min((k - i + 67) % 67, (i - k + 67) % 67) > 2) { // keep neighbours only
+      for (const [k, job] of this.cache) if (Math.min((k - i + this.rack.length) % this.rack.length, (i - k + this.rack.length) % this.rack.length) > 2) { // keep neighbours only
         this.cache.delete(k); job.then((x) => { this.attach?.strip(x); x.mesh.geometry.dispose(); for (const m of x.mesh.material) m.dispose(); release(x.files); }, () => {});
       }
     }).catch((e) => { console.error('gun', i, e); this.wanted = this.current; });
   }
 
   // Bone matrices for this instant: two neighbouring rows of the clip, mixed, then eased from rest by `blend`.
-  animate(clip, phase, blend) {
+  // Some clips do not begin or end at rest (a shell loop has no way in or out), so with `dt` a change of clip is blended over.
+  animate(clip, phase, blend, dt) {
     const g = this.now; if (!g) return;
-    const c = g.info.clips[clip] || g.info.clips.idle, t = c[0] + clamp(phase, 0, 0.99999) * (c[1] - 1), a = Math.floor(t), k = t - a, n = g.nb * 12;
-    const A = g.row0 + a * n, B = k > 0 ? A + n : A, r = g.rows;
+    const c = g.info.clips[clip] || g.info.clips.idle, t = c[0] + clamp(phase, 0, 0.99999) * (c[1] - 1), a = Math.floor(t), mix = t - a, n = g.nb * 12;
+    const A = g.row0 + a * n, B = mix > 0 ? A + n : A, r = g.rows;
     for (let b = 0; b < g.nb; b++) {
-      const e = g.bones[b].matrix.elements;
+      const e = g.bones[b].matrix.elements, hop = Math.abs(r[A + b * 12 + 3] - r[B + b * 12 + 3]) + Math.abs(r[A + b * 12 + 7] - r[B + b * 12 + 7]) + Math.abs(r[A + b * 12 + 11] - r[B + b * 12 + 11]) > 9, k = hop ? Math.round(mix) : mix; // a spare round put somewhere else is not flown there
       for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
         const o = b * 12 + row * 4 + col, id = row === col ? 1 : 0;
         e[col * 4 + row] = id + (r[A + o] * (1 - k) + r[B + o] * k - id) * blend;
       }
       e[3] = e[7] = e[11] = 0; e[15] = 1;
     }
+    if (dt !== undefined) this.#cross(g, clip, dt);
+    if (g.info.spin) this.#whirl(g, clip);
+    if (g.info.dial) { const s = g.info.dial, p = V(...s.at), way = V(...s.way); g.bones[s.bone].matrix.multiply(new THREE.Matrix4().makeRotationAxis(way, this.dial ?? Math.PI / 2).setPosition(p.clone().sub(p.clone().applyAxisAngle(way, this.dial ?? Math.PI / 2)))); }
+    if (g.frames && clip.startsWith('reload')) this.#cling(g);
     this.#stow(g);
+  }
+
+  // The barrels of a rotary gun run up while it fires and coast down afterwards, faster than any clip has them.
+  drive(dt, firing) { this.speed = firing ? Math.min(41, (this.speed ?? 0) + dt * 260) : Math.max(0, (this.speed ?? 0) * Math.exp(-dt * 1.7) - dt * 2.5); this.turned = ((this.turned ?? 0) + this.speed * dt) % (Math.PI * 2); }
+  #whirl(g, clip) { const s = g.info.spin, m = g.bones[s.bone].matrix, p = V(...s.at); if (clip === 'shoot1') m.copy(g.bones[s.with].matrix); m.multiply(new THREE.Matrix4().makeRotationAxis(V(...s.way), this.turned ?? 0).setPosition(p.clone().sub(p.clone().applyAxisAngle(V(...s.way), this.turned ?? 0)))); }
+
+  // Each piece goes from where it was to where the new clip has it, by its own middle.
+  #cross(g, clip, dt) {
+    g.was ??= g.bones.map((b) => b.matrix.clone());
+    if (g.clip !== clip) { g.fade = !g.clip || clip.startsWith('draw') ? 0 : clip === 'idle' || clip.startsWith('reload') || clip === 'lookat01' ? 0.22 : g.clip.startsWith('reload') ? 0.07 : 0; g.over = g.fade; if (g.fade) g.from = g.was.map((m) => m.clone()); g.clip = clip; }
+    if (g.frames && !(g.over > 0) && g.clip === clip) for (const { b } of g.frames) { const c = g.mids[b]; if (c && V().copy(c).applyMatrix4(g.was[b]).distanceTo(V().copy(c).applyMatrix4(g.bones[b].matrix)) > 3.5) { g.from = g.was.map((m) => m.clone()); g.over = g.fade = 0.2; } } // pistols that change place below the old camera's view
+    if (g.over > 0) {
+      const u = 1 - g.over / g.fade, w = u * u * (3 - 2 * u), p = V(), q = V(), a = new THREE.Quaternion(), b = new THREE.Quaternion(); g.over -= dt;
+      for (let n = 0; n < g.nb; n++) { const to = g.bones[n].matrix, was = g.from[n], c = g.mids[n]; if (!c) continue; p.copy(c).applyMatrix4(was); q.copy(c).applyMatrix4(to); if (p.distanceTo(q) > (g.frames ? 45 : 22)) continue; a.setFromRotationMatrix(was).slerp(b.setFromRotationMatrix(to), w); p.lerp(q, w); to.makeRotationFromQuaternion(a).setPosition(p.sub(q.copy(c).applyQuaternion(a))); }
+    }
+    g.bones.forEach((b, n) => g.was[n].copy(b.matrix));
   }
 
   // `eye`: matrix of the body's eyes (x right, y up, -z forward). p: x, y, z, roll, pitch, yaw in the
@@ -185,6 +227,22 @@ export class Guns {
   #under(g, d, own) {
     const c = d.part.box, M = this.root.matrixWorld, near = d.meshes.reduce((m, x) => { const p = V((c[0][0] + c[1][0]) / 2, c[0][1] * 0.6, 0).applyMatrix4(x.matrixWorld), q = p.distanceTo(own.fingers[1][0]) / INCH; return q < m.q ? { q, x } : m; }, { q: 99 }); if (near.q > 7) return own;
     const down = V(0, -1, 0).transformDirection(near.x.matrixWorld).multiplyScalar(INCH * 2.1 * (1 - THREE.MathUtils.smoothstep(near.q, 4, 7))); for (const p of [own.wrist, own.sleeve, own.elbow, ...own.fingers.flat()]) p.add(down); return own;
+  }
+
+  // Which pieces belong to which pistol of a pair, and how each hand holds its own at rest.
+  #halves(g) {
+    if (g.sides) return; const keep = g.bones.map((b) => b.matrix.clone()), v = V(); this.animate('idle', 0, 1); g.sides = [[], []];
+    const at = g.hands.map((h) => v.copy(h.joint).applyMatrix4(g.bones[h.hand].matrix).x), mid = (at[0] + at[1]) / 2, side = (b) => ((v.copy(g.mids[b]).applyMatrix4(g.bones[b].matrix).x > mid) === (at[0] > mid) ? 0 : 1); g.mids.forEach((c, b) => { if (c) g.sides[side(b)].push(b); });
+    const own = new Set(g.hands.flatMap((h) => [h.hand, h.arm, ...h.fingers.flatMap((f) => f.bones)])); g.metal = g.sides.map((l) => l.filter((b) => !own.has(b)));
+    g.held = g.hands.map((h, k) => { const f = g.frames.find((f) => side(f.b) === k).b; return { f, rel: g.bones[h.hand].matrix.clone().invert().multiply(g.bones[f].matrix) }; }); g.bones.forEach((b, i) => b.matrix.copy(keep[i]));
+  }
+  // Below the old camera's view the clips let go of a pistol to work on the other. Here it never leaves the hand.
+  #cling(g) { this.#halves(g); g.held.forEach(({ f, rel }, k) => { const d = g.bones[g.hands[k].hand].matrix.clone().multiply(rel).multiply(g.bones[f].matrix.clone().invert()); for (const b of g.metal[k]) g.bones[b].matrix.premultiply(d); }); }
+
+  // One pistol of a pair, with the hand that holds it, moved by `d` metres in the world.
+  shift(k, d) {
+    const g = this.now; this.#halves(g);
+    const v = d.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(this.root.matrixWorld).invert()); for (const b of g.sides[k]) { const e = g.bones[b].matrix.elements; e[12] += v.x; e[13] += v.y; e[14] += v.z; }
   }
 
   // The small fit of one hand on this gun, and how much of it counts now: all of it while the hand sits where it does at
@@ -221,17 +279,18 @@ export const POSE = {
 // Where the gun sits this frame. Port of trigger.js's frame handler, without the attachment cases.
 export class Framing {
   frame(s, dt, now) {
-    const { i, info, kit: a, f, walk, hold: h, pose: q, glass, first, pull = 0 } = s, clips = info.clips, z = f.zoom, hip = 1 - z, run = f.run * hip, low = walk.low;
-    let clip = 'idle', at = 0, blend = 1;
+    const { i: id, info, kit: a, f, walk, hold: h, pose: q, glass, first, pull = 0 } = s, clips = info.clips, z = f.zoom, hip = 1 - z, run = f.run * hip, low = walk.low;
+    const i = kin(id), cut = blade(id) ? f.cut ?? 'shoot1' : 'shoot1'; let clip = 'idle', at = 0, blend = 1;
     if (f.draw > 0) { clip = clips.draw_short ? 'draw_short' : 'draw'; at = 1 - f.draw / (0.43 * a[9]); }
     else if (f.load > 0) { clip = f.shell && clips.reload_loop ? 'reload_loop' : f.left && clips.reload_short ? 'reload_short' : 'reload'; at = 1 - f.load / f.reloadTime; }
     else if (f.check > 0) { clip = 'lookat01'; at = 1 - f.check / clips.lookat01[2]; }
-    else if (f.age < clips.shoot1[2]) { clip = clips.left && f.left % 2 ? 'left' : 'shoot1'; at = f.age / clips.shoot1[2]; blend = (1 - z * 0.83) * Math.min(1, (1 - at) * 6); if (i < 6 || i === 12 || i === 13) blend *= Math.exp(-Math.max(0, f.age - 0.05) * 15); }
-    const sight = glass ? [glass.x, glass.y, glass.yaw, glass.pitch] : alignment[i] || info.aim || [info.flash[0], -info.flash[1] - 1.98, 0, 0];
+    else if (f.age < clips[cut][2]) { clip = clips.left && f.left % 2 ? 'left' : cut; at = f.age / clips[cut][2]; if (!blade(id)) blend = (1 - z * 0.83) * Math.min(1, (1 - at) * 6); if (i < 6 || i === 12 || i === 13) blend *= Math.exp(-Math.max(0, f.age - 0.05) * 15); }
+    // In first person an arm too short for the gun may not drag the rear sight into the eye.
+    const own = glass ? null : ironed(id), sight = glass ? [glass.x, glass.y, glass.yaw, glass.pitch] : own ? [own.x, own.y, own.yaw, own.pitch] : alignment[i] || info.aim || [info.flash[0], -info.flash[1] - 1.98, 0, 0];
     if (z > 0.001) blend *= 1 - z;
     const move = f.move * hip, ease = (u) => { const v = clamp(u, 0, 1); return v * v * (3 - 2 * v); };
     const cycle = Math.cos(f.phase), lift = Math.sin(f.phase * 2);
-    const pistol = sidearm(i), pair = !!clips.left;
+    const pistol = sidearm(id), pair = !!clips.left;
     const dip = walk.dip * hip, slide = walk.glide || 0, view = clip === 'lookat01' ? Math.min(1, at * 4, (1 - at) * 4) : 0, clear = i >= 15 ? ease(view * 1.65) : 0;
     const x = (i === 63 || i === 65 || i === 66 ? 3.9 * z : 0) + (pair ? -1 : 0) - view * 1.53 + 1.06 * hip + sight[0] * z + cycle * move * (0.19 + run * 0.49) - run * 0.54;
     const y = view * 0.99 + (i === 6 ? 0.36 : i === 14 ? 0.49 : -1.39) * hip + sight[1] * z + lift * move * (0.095 + run * 0.24) - 0.58 * run - dip * 0.96 - clamp(walk.vy * 0.04, -0.24, 0.3) * hip;
@@ -244,9 +303,9 @@ export class Framing {
     return {
       clip, at, blend, zoom: z,
       x: h.x + q.x * hip * (1 - view) + x - reach * side - (pistol && !pair ? 0.46 : 0) * hip * (1 - reach) * (1 - view),
-      y: h.y + q.y * hip * (1 - view) + y + reach * up - (glass ? 0 : i === 19 ? 1.91 : i === 63 || i === 65 || i === 66 ? 2.8 : i === 46 ? 0.33 : 0) * z,
-      z: h.z + q.z * hip + back + reach * out + (i >= 15 ? 1.6 * z : 0) - (glass && first ? clamp(glass.at + (i >= 15 ? 1.52 : -0.08) - glass.relief - pull / INCH, -1.5, 8) * z : 0) + (pair && clip === 'reload' ? Math.sin(at * Math.PI) * 5 : 0),
-      roll: -0.16 * slide * z + (glass ? glass.roll : i === 6 ? -0.318 : i === 11 ? 0.135 : 0) * z + hip * (0.025 * cycle * move - 0.33 * run - 0.18 * slide + 0.055 * low) + h.roll,
+      y: h.y + q.y * hip * (1 - view) + y + reach * up - (glass ? 0 : i === 63 ? 6 : i === 65 || i === 66 ? 2.8 : 0) * z + (id === 68 ? 1.3 * hip : 0),
+      z: h.z + q.z * hip + back + reach * out + (own ? (own.z + 0.08 + (first ? clamp(pull / INCH - own.near + 8.5, 0, 9) : 0)) * z : i >= 15 ? 1.6 * z : 0) - (glass && first ? clamp(glass.at + (i >= 15 ? 1.52 : -0.08) - glass.relief - pull / INCH, -1.5, 8) * z : 0) + (pair && clip === 'reload' ? Math.sin(at * Math.PI) * 5 : 0),
+      roll: -0.16 * slide * z + (glass ? glass.roll : own ? own.roll : 0) * z + hip * (0.025 * cycle * move - 0.33 * run - 0.18 * slide + 0.055 * low) + h.roll,
       pitch: h.pitch + q.pitch * hip + sight[3] * z - 0.08 * run - 0.036 * dip,
       yaw: h.yaw + q.yaw * hip + sight[2] * z - run * 0.16,
       load: reach,

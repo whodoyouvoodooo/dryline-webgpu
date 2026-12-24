@@ -24,6 +24,8 @@ export class Player {
     return false;
   }
 
+  hits(x, y, z, tall) { return this.#blocked(x, y, z, tall); }
+  glide(dt) { this.#move(dt); }
   // Room to stand up here?
   clear() { return !this.#blocked(this.p[0], this.p[1], this.p[2], 1.6); }
 
@@ -31,6 +33,7 @@ export class Player {
   step(dt, k, f, say, scuff = () => {}) {
     const h = this.walk, v = this.v, p = this.p;
     h.rest = Math.max(0, h.rest - dt); this.pace = Math.hypot(v[0], v[2]); this.sat = Math.max(0, Math.min(1, this.sat + (h.slide > 0 ? dt / 0.17 : -dt / 0.2))); h.glide = ease(this.sat);
+    if (this.tricks?.drive(dt, k, f, this, say, scuff)) return; if (this.rope?.drive(dt, k, this)) return;
     if (k.dive) this.leap = 0.2; else this.leap -= dt; // a little early still counts
     if (this.leap > 0 && this.ground && !h.rest && h.dive <= 0) {
       let u = k.right, w = k.forward, n = Math.hypot(u, w); if (n < 0.2) { u = 0; w = n = 1; }
@@ -53,19 +56,23 @@ export class Player {
       if (h.slid > 0.12 && this.pace < 2.2) h.slide = 0; // ran into something
       if (h.slide <= 0) { h.rest = 0.32; this.duck = !!k.low || !this.clear(); if (!this.duck) say('step', 0.2, 0.9); }
     }
-    if (this.wants > 0 && this.stood > 0) { this.carry = h.slide > 0 ? this.pace * 0.94 : 0; v[1] = 5.2; this.ground = false; this.stood = this.wants = h.slide = 0; say('step', 0.16, 1.3); } // a jump out of a slide keeps its speed
+    if (this.wants > 0 && this.stood > 0) { this.carry = h.slide > 0 ? this.pace * 0.94 : 0; v[1] = 5.2 * (this.spring ?? 1); this.ground = false; this.stood = this.wants = h.slide = 0; say('step', 0.16, 1.3); } // a jump out of a slide keeps its speed
     else if (!this.ground) { if (v[1] > 0 && k.jumpUp) v[1] *= 0.68; v[1] -= (13 + (v[1] < 0 ? 3.6 : 0)) * dt; this.carry *= Math.exp(-dt * 0.6); } else this.carry = 0;
     const skidding = h.slide > 0; h.low += (Number(this.duck || skidding) - h.low) * (1 - Math.exp(-dt * (skidding ? 16 : 13))); this.dip *= Math.exp(-dt * 11);
-    const s = Math.sin(k.yaw), c = Math.cos(k.yaw), r = k.right, a = k.forward, tune = this.tune.speed;
+    const s = Math.sin(k.yaw), c = Math.cos(k.yaw), r = k.right, a = k.forward, tune = this.tune.speed * (this.boost ?? 1);
     // Z is a slow walk on purpose; sprinting overrides it.
     const speed = Math.max(this.carry * Math.min(1, Math.hypot(r, a)), tune * ((k.stroll ? 2.1 : 5.95) * (1 - f.run) + (8.65 + 0.85 * (f.high ?? 0)) * f.run) * (1 - 0.4 * f.zoom) * (1 - 0.445 * h.low) * (a < -0.1 && !k.free ? 0.89 + 0.11 * f.run : 1)) / Math.max(1, Math.hypot(r, a));
     let x = (r * c - a * s) * speed, z = (-a * c - r * s) * speed;
     if (skidding) { // holds its speed at first, then the floor wins; leaning steers it a little
       const u = 1 - h.slide / this.slideFor, go = this.push * tune * (1 - 0.7 * u * u), [dx, dz] = this.skid, lean = -s * dx - c * dz > 0 ? r * dt * 1.1 * (1 - 0.5 * u) : 0, nx = dx - dz * lean, nz = dz + dx * lean, n = Math.hypot(nx, nz); this.skid = [nx / n, nz / n]; x = this.skid[0] * go; z = this.skid[1] * go;
     }
+    if (this.parkour && !skidding && this.wall) { // a wall met at a slant turns her along it, instead of taking half her speed
+      const [i, j] = this.wall, n = Math.hypot(x, z); if (i && !j && i * x > 0 && Math.abs(z) > n * 0.35) z = Math.sign(z) * Math.max(Math.abs(z), n * 0.94); else if (j && !i && j * z > 0 && Math.abs(x) > n * 0.35) x = Math.sign(x) * Math.max(Math.abs(x), n * 0.94);
+    }
     if ((this.rush = (this.rush || 0) - dt) > 0) { x = x * 0.4 + this.toward[0]; z = z * 0.4 + this.toward[1]; } // the step into a blow
-    const e = 1 - Math.exp(-dt * (skidding || this.rush > 0 ? 27 : this.ground ? (k.free ? 12 : 16) : 6.8)); v[0] += (x - v[0]) * e; v[2] += (z - v[2]) * e;
+    const e = 1 - Math.exp(-dt * (skidding || this.rush > 0 ? 27 : this.ground ? (k.free ? 12 : 16) : (this.loose = (this.loose || 0) - dt) > 0 ? 1.2 : 6.8)); v[0] += (x - v[0]) * e; v[2] += (z - v[2]) * e;
     const down = this.ground ? 0 : -v[1]; this.#move(dt);
+    if (this.ground && down > 5 && this.tricks?.land(down, k, this, say, scuff)) return;
     if (down > 3 && this.ground) { this.dip = Math.min(1, down * 0.094); say('step', 0.3, 0.78); }
     h.dip = this.dip; h.vy = this.ground ? 0 : v[1];
   }
@@ -86,10 +93,19 @@ export class Player {
     h.dip = this.dip; h.vy = this.ground ? 0 : v[1];
   }
 
+  // Slid down beside an edge, too close to it to move: out again, the short way.
+  #out(dt, tall) {
+    const { p, r } = this, y = p[1]; for (const b of this.boxes) {
+      if (!(b.max[1] > y + 0.32 && b.min[1] < y + tall && p[0] > b.min[0] - r && p[0] < b.max[0] + r && p[2] > b.min[2] - r && p[2] < b.max[2] + r)) continue; const go = [[0, b.min[0] - r - p[0]], [0, b.max[0] + r - p[0]], [2, b.min[2] - r - p[2]], [2, b.max[2] + r - p[2]]].sort((a, c) => Math.abs(a[1]) - Math.abs(c[1]));
+      for (const [i, d] of go) { const q = [...p]; q[i] += d + Math.sign(d) * 0.002; if (Math.abs(d) > 0.7 || this.#blocked(q[0], y, q[2], tall)) continue; p[i] += Math.sign(d) * Math.min(Math.abs(d) + 0.002, 3.5 * dt); return; }
+    }
+  }
+
   #move(dt) {
     const p = this.p, v = this.v, tall = 1.65 - 0.6 * this.walk.low;
-    const x = p[0] + v[0] * dt; if (this.#blocked(x, p[1], p[2], tall)) v[0] = 0; else p[0] = x;
-    const z = p[2] + v[2] * dt; if (this.#blocked(p[0], p[1], z, tall)) v[2] = 0; else p[2] = z;
+    if (this.parkour) this.#out(dt, tall); const x = p[0] + v[0] * dt, wall = [0, 0]; if (this.#blocked(x, p[1], p[2], tall)) { wall[0] = Math.sign(v[0]); v[0] = 0; } else p[0] = x;
+    const z = p[2] + v[2] * dt; if (this.#blocked(p[0], p[1], z, tall)) { wall[1] = Math.sign(v[2]); v[2] = 0; } else p[2] = z; this.wall = wall;
+    if (v[1] > 0 && this.#blocked(p[0], p[1] + v[1] * dt, p[2], tall) && !this.#blocked(p[0], p[1], p[2], tall)) v[1] = this.walk.vy = 0; // her head on a ceiling
     const floor = this.floorAt(p[0], p[2], p[1] + 0.33, this.r * 0.6); p[1] += v[1] * dt;
     if (p[1] <= floor && v[1] <= 0) { p[1] = this.ground || floor - p[1] > 0.02 ? p[1] + (floor - p[1]) * Math.min(1, dt * 18 + (v[1] < -2 ? 1 : 0)) : floor; if (p[1] > floor - 0.02) p[1] = floor; v[1] = 0; this.ground = true; } else if (p[1] > floor + 0.02) this.ground = false;
   }

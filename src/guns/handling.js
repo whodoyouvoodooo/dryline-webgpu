@@ -1,3 +1,4 @@
+import { kin, blade } from './tables.js';
 // The weight of a gun in the hands. The spring layer is ported from notsrike's ViewModelMotion.ts (damped springs, sub-stepped);
 // what drives it follows Infinity Ward's own account of Modern Warfare (2019): the head turns first and the gun follows,
 // it never hangs still, and what the camera, the gun and the aim do on a shot are three different things.
@@ -18,7 +19,7 @@ const CLASS = {
   pistol: { weight: 0.62, back: 0.8, up: 0.02, roll: 0.03, cam: 0.8 }, smg: { weight: 0.8, back: 0.85, up: 0.014, roll: 0.03, cam: 0.6 }, rifle: { weight: 1, back: 1.15, up: 0.017, roll: 0.036, cam: 0.8 },
   marksman: { weight: 1.25, back: 1.9, up: 0.042, roll: 0.05, cam: 1.5 }, shotgun: { weight: 1.15, back: 2.3, up: 0.06, roll: 0.06, cam: 1.9 }, lmg: { weight: 1.6, back: 1, up: 0.011, roll: 0.026, cam: 0.8 }, launcher: { weight: 1.7, back: 2.4, up: 0.05, roll: 0.05, cam: 2 },
 };
-export const classOf = (i) => (i === 6 || i === 7 || (i >= 32 && i <= 43) ? 'pistol' : i === 3 || i === 4 || i === 5 || (i >= 25 && i <= 31) ? 'smg' : i === 8 || i === 9 || (i >= 44 && i <= 47) ? 'shotgun' : i === 10 || i === 11 || (i >= 48 && i <= 54) || i === 62 ? 'marksman' : i === 12 || i === 13 || (i >= 55 && i <= 61) ? 'lmg' : i === 14 || i >= 63 ? 'launcher' : 'rifle');
+export const classOf = (id, i = kin(id)) => (blade(i) || i === 6 || i === 7 || (i >= 32 && i <= 43) ? 'pistol' : i === 3 || i === 4 || i === 5 || (i >= 25 && i <= 31) ? 'smg' : i === 8 || i === 9 || (i >= 44 && i <= 47) ? 'shotgun' : i === 10 || i === 11 || (i >= 48 && i <= 54) || i === 62 ? 'marksman' : i === 12 || i === 13 || (i >= 55 && i <= 61) ? 'lmg' : i === 14 || i >= 63 ? 'launcher' : 'rifle');
 
 export class Handling {
   constructor(data) {
@@ -34,6 +35,8 @@ export class Handling {
   equip(i) { this.gun = i; this.kind = classOf(i); this.w = CLASS[this.kind]; this.d = this.data[i] ?? {}; this.shots = 0; }
 
   // One shot, `burst` shots into the burst. `power` is the pack's own recoil for this gun.
+  // The thumb pushes a lever: the gun gives a little.
+  nudge() { this.twist.kick(0.7); this.py.kick(-2.4); }
   shot(power, zoom, burst, left) {
     const w = this.w, d = this.d, seed = (d.RecoilSeed ?? this.gun * 977 + 13) | 0, a = seeded(seed, burst) * 2 - 1, b = seeded(seed + 7, burst) * 2 - 1, big = this.kind === 'pistol' ? clamp(((d.RecoilKick ?? 1.5) / 1.5) ** 0.55, 0.85, 2) : 1 /* a .50 is not a 9 mm */, p = clamp(power * 42, 0.75, 1.5) * big, hip = 1 - zoom, first = burst < 2 ? 1.18 : 1, way = burst % 2 ? 1 : -1; this.shots++;
     this.back.kick(w.back * p * first * (1 - 0.3 * zoom) * 34);                                          // straight back, hard: the hands give before the shoulder does

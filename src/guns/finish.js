@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { relief } from '../noise.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+const plain = new THREE.TextureLoader(); // the weapons made for this game (tools/guns_new.py) have webp maps
 import { attribute, texture, uv, vec2, vec3, float, mix, smoothstep, clamp, pow, varying, positionGeometry, normalGeometry, normalView, normalMap, positionView, max, uniform, dFdx, dFdy, normalize } from 'three/tsl';
 
 export const heat = uniform(0), hot = uniform(new THREE.Vector3()); // the barrel warms with long bursts; `hot`: muzzle, in the gun's own space
@@ -28,7 +29,7 @@ function grain() {
 const pool = new Map(); // file -> { job, users }, so that parts and neighbouring guns share their maps
 function borrow(file, srgb) {
   let e = pool.get(file);
-  if (!e) pool.set(file, e = { users: 0, job: loader.loadAsync('/guns/hd/' + file).then((t) => { t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t; }) });
+  if (!e) pool.set(file, e = { users: 0, job: (file.endsWith('.webp') ? plain : loader).loadAsync('/guns/hd/' + file).then((t) => { if (file.endsWith('.webp')) t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t; }) });
   e.users++; return e.job;
 }
 export function release(files) { for (const f of files) { const e = pool.get(f); if (e && !--e.users) { pool.delete(f); e.job.then((t) => t.dispose(), () => {}); } } }
@@ -43,7 +44,7 @@ export async function finish(e, env) {
   // Coated steel is dark but still metal underneath: dark neutral colours get a share of metal reflection.
   const c = base.rgb, hi = max(c.r, max(c.g, c.b)), lo = c.r.min(c.g).min(c.b), grey = float(1).sub(smoothstep(0.12, 0.45, hi.sub(lo).div(hi.add(0.004)))), coat = grey.mul(float(1).sub(smoothstep(0.1, 0.35, hi))).mul(0.45);
   // Where the surface turns outward tightly, handling has rubbed the finish thin: curvature from neighbouring pixels, per inch.
-  const Px = dFdx(P), Py = dFdy(P), bend = dFdx(normalGeometry).dot(Px).add(dFdy(normalGeometry).dot(Py)).div(Px.dot(Px).add(Py.dot(Py)).add(1e-7)), rub = smoothstep(9, 42, bend.add(blotch.mul(34)).add(smudge.mul(16))).mul(open).mul(grey).mul(0.5);
+  const Px = dFdx(P), Py = dFdy(P), bend = dFdx(normalGeometry).dot(Px).add(dFdy(normalGeometry).dot(Py)).div(Px.dot(Px).add(Py.dot(Py)).add(1e-7)), rub = smoothstep(9, 42, bend.add(blotch.mul(34)).add(smudge.mul(16))).mul(open).mul(grey).mul(/^ar15/.test(e.name) ? 0 : 0.5); // that one has its wear painted on (tools/guns_paint.py)
   const close = float(1).sub(smoothstep(0.5, 1.5, positionView.z.negate()));
   // Moulded and bead-blasted surfaces are never quite flat.
   const bump = relief(fine.mul(0.000035).add(smudge.mul(0.00006)).mul(mix(float(1), float(0.45), metal)).mul(close)).sub(normalView), N = normalize((nm ? normalMap(texture(nm, uv()), vec2(1.15, 1.15)) : normalView).add(bump));

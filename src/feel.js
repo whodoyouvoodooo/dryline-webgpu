@@ -32,8 +32,8 @@ export class Feel {
   // On top of the framing's pose. Returns how far the left hand has let go of the gun.
   gun(p, dt, { f, fists, pistol, pair, first, ready, live, wall }) {
     // Too close to a wall for the barrel: the gun comes back and the muzzle goes up. Rounds close by make the hands less steady.
-    this.wall = damp(this.wall, live ? wall : 0, wall > this.wall ? 13 : 9, dt); this.duress = Math.max(0, this.duress - dt * 0.55); const wl = this.wall * (1 - 0.75 * f.zoom) * (f.load > 0 || f.check > 0 ? 0.3 : 1) * (1 - this.lift);
-    if (wl > 0.001) { p.z -= 6.2 * wl; p.y -= 1.6 * wl; p.pitch += 0.82 * wl; p.roll -= 0.16 * wl; } if (this.duress > 0.01) { const n = performance.now() * 0.001, a = this.duress * (1 - f.zoom); p.x += 0.12 * a * Math.sin(n * 23); p.y += 0.1 * a * Math.sin(n * 29 + 1); p.roll += 0.012 * a * Math.sin(n * 19 + 2); }
+    this.wall = damp(this.wall, live ? wall : 0, wall > this.wall ? 13 : 9, dt); this.duress = Math.max(0, this.duress - dt * 0.55); this.quake = Math.max(0, (this.quake || 0) - dt * 1.9); const wl = this.wall * (1 - 0.75 * f.zoom) * (f.load > 0 || f.check > 0 ? 0.3 : 1) * (1 - this.lift);
+    if (wl > 0.001) { if (!first) { p.z -= 3.4 * wl; p.pitch += 0.2 * wl; } p.z -= 6.2 * wl; p.y -= 1.6 * wl; p.pitch += 0.82 * wl; p.roll -= 0.16 * wl; } if (this.duress > 0.01) { const n = performance.now() * 0.001, a = this.duress * (1 - f.zoom); p.x += 0.12 * a * Math.sin(n * 23); p.y += 0.1 * a * Math.sin(n * 29 + 1); p.roll += 0.012 * a * Math.sin(n * 19 + 2); }
     const idle = live && p.clip === 'idle', to = idle ? f.run * (1 - f.zoom) * (f.high || 0) : 0; this.lift = damp(this.lift, to, to > this.lift ? 15 : 33, dt); const h = this.lift * this.lift * (3 - 2 * this.lift), beat = Math.sin(f.phase), bounce = Math.cos(2 * f.phase);
     if (idle && !first) { const r = ready * (1 - f.zoom) * (1 - h) * (1 - Math.min(1, f.heat * 4)); p.pitch -= r * (0.19 + 0.16 * f.run); p.y -= r * 1.04; p.yaw += r * 0.14; p.roll -= r * 0.13; }
     if (h > 0.001) { // tactical sprint: muzzle up, receiver turned to the eyes, turning just ahead of the rear grip
@@ -56,7 +56,7 @@ const [w, o] = BUTT; for (const k in w) p[k] += w[k] * a + o[k] * b; return 0;
   // What the head does: turn, position along the view, and lens.
   view(f, fists) {
     const r = this.rush, swing = Math.sin(f.phase - 0.42), kick = fists.kind === 'kick' && fists.t < fists.blow.all ? Math.sin(Math.PI * Math.min(1, fists.t / fists.blow.all)) : 0;
-    return { pitch: this.jolt - 0.13 * kick, roll: 0.05 * kick + (fists.cross ? -1 : 1) * (0.036 * fists.jab - 0.016 * fists.coil) - this.fx * (1 - f.zoom) * (0.0016 * this.rate + 0.021 * this.bank * this.knee) + r * (-0.042 * this.bank + 0.009 * swing - 0.023 * this.surge),
+    const n = performance.now() * 0.001, q = 0.016 * (this.quake || 0) ** 2; return { pitch: this.jolt - 0.13 * kick + q * Math.sin(n * 71), roll: 0.05 * kick + q * 1.3 * Math.sin(n * 53 + 1) + (fists.cross ? -1 : 1) * (0.036 * fists.jab - 0.016 * fists.coil) - this.fx * (1 - f.zoom) * (0.0016 * this.rate + 0.021 * this.bank * this.knee) + r * (-0.042 * this.bank + 0.009 * swing - 0.023 * this.surge),
       ahead: 0.044 * fists.jab - 0.015 * fists.coil, up: r * (0.009 * Math.sin(f.phase * 2 - 0.85) - 0.012 * this.plant - 0.047 * this.surge), side: r * 0.013 * swing, wide: r * (0.045 + 0.09 * this.surge + 0.03 * (f.high || 0) + 0.03 * this.skim) };
   }
 }

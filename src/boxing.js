@@ -12,12 +12,12 @@ export class Fists {
   constructor() { Object.assign(this, { t: 1, crack: 2, combo: -1, round: 0, kind: 'jab', cross: false, was: false, guard: 0, jab: 0, coil: 0, retract: 0, up: 0, keen: 0, stop: 0, own: 0 }); }
   get blow() { return BLOWS[this.kind]; }
   // The clock of the punches. `free`: no gun. Calls `land` once, when the fist gets there.
-  // Four blows make a round: jab, cross (every other round a hook), a lunging left and a kick. `long`: a long gun, whose stock strikes.
+  // Four blows make a round: jab, cross (then a hook, then a hard right from behind the shoulder), a lunging left, and a kick or an uppercut. `long`: a long gun, whose stock strikes.
   // Pressed a little early still counts. `start` is told which blow begins.
   step(dt, { swing: key, free, live, busy, long, stand = true }, say, land, start = () => {}) {
     if (key) this.keen = 0.28; else this.keen -= dt; const b0 = this.blow; if ((this.stop -= dt) > 0) dt = 0; // time stands still for an instant when it lands
     let go = this.keen > 0 && this.t >= b0.all * (free ? 0.74 : 0.86) && !busy;
-    if (go) { this.combo = free && this.t < 1.25 ? (this.combo + 1) % 4 : 0; if (!this.combo) this.round++; this.kind = free ? ['jab', this.round % 2 ? 'cross' : 'hook', 'lunge', stand ? 'kick' : 'cross'][this.combo] : long ? 'butt' : 'jab'; this.cross = this.kind === 'cross' || this.kind === 'hook'; this.t = 0; this.keen = 0; say('whoosh', 0.45, { kick: 0.95, butt: 1.05, lunge: 1.2 }[this.kind] ?? 1.38); start(this.kind); }
+    if (go) { this.combo = free && this.t < 1.25 ? (this.combo + 1) % 4 : 0; if (!this.combo) this.round++; this.kind = free ? ['jab', ['smash', 'cross', 'hook'][this.round % 3], 'lunge', stand && this.round % 2 ? 'kick' : 'upper'][this.combo] : long ? 'butt' : 'jab'; this.cross = ['cross', 'hook', 'smash', 'upper'].includes(this.kind); this.t = 0; this.keen = 0; say('whoosh', 0.45, { kick: 0.95, butt: 1.05, lunge: 1.2, smash: 1.02, upper: 1.12 }[this.kind] ?? 1.38); start(this.kind); }
     if (free && !this.was) { this.crack = 0; if (!key) { this.t = 2; this.combo = -1; this.cross = false; } } this.was = free; if (!free || go) this.crack = 2;
     if (this.crack < 0.428 && this.crack + dt >= 0.428) say('crack', 0.63); this.crack = Math.min(2, this.crack + dt); if (!live) this.t = Math.max(this.t, 1);
     const { hit: at, all } = this.blow, hit = this.t < at && this.t + dt >= at; this.t += dt; const t = this.clock = this.t < at ? (this.t / at) * 0.16 : 0.16 + ((this.t - at) / (all - at)) * 0.32; // the curves below were drawn for a blow that lands at 0.16 s
@@ -30,9 +30,9 @@ export class Fists {
     this.up = damp(this.up, raised ? 1 : 0, 14, dt); if (this.up < 0.002 && this.guard < 0.002) return;
     const view = turnY(look.yaw).multiply(turnX(look.pitch)), eye = V().setFromMatrixPosition(b.eye), ahead = V(0, 0, -1).applyQuaternion(view), pace = Math.min(1, Math.hypot(player.v[0], player.v[2]) / 5), ct = raised ? this.crack : 2, r = (x, y) => ease((ct - x) / (y - x));
     const clasp = r(0.035, 0.322) * (1 - r(0.72, 1.04)), press = r(0.31, 0.455) * (1 - r(0.59, 0.755)), snap = r(0.42, 0.456) * (1 - r(0.456, 0.53)) + 0.66 * r(0.505, 0.54) * (1 - r(0.54, 0.62)), lock = r(0.065, 0.295) * (1 - r(0.755, 1.02));
-    const kick = this.kind === 'kick' && this.guard > 0, take = kick || this.kind === 'butt' ? null : strikePose(this.cross ? 1 : this.kind === 'lunge' ? 2 : 0, this.clock ?? 1), hook = this.kind === 'hook' && take && free, sweep = hook ? ease((this.clock - 0.043) / 0.15) * (1 - ease((this.clock - 0.218) / 0.169)) : 0;
+    const kick = this.kind === 'kick' && this.guard > 0, take = kick || this.kind === 'butt' ? null : strikePose(this.cross ? 1 : this.kind === 'lunge' ? 2 : 0, this.clock ?? 1), hook = this.kind === 'hook' && take && free, rise = this.kind === 'upper' && take && free, big = this.kind === 'smash' && take && free, sweep = hook ? ease((this.clock - 0.043) / 0.15) * (1 - ease((this.clock - 0.218) / 0.169)) : 0;
     const ready = free ? (1 - clasp) * (1 - this.guard) : 0, run = ready * rushing, drive = take ? clamp(take[4], -0.27, 1.1) * this.guard : 0;
-    if (free && take) { const neck = b.B('Neck'), held = wq(neck), chest = b.B('Spine2'); setWorld(chest, turnY((this.cross ? 1 : -1) * (hook ? 0.42 : 0.25) * drive).multiply(wq(chest))); setWorld(neck, held); } // the head stays on the target
+    if (free && take) { const neck = b.B('Neck'), held = wq(neck), chest = b.B('Spine2'); setWorld(chest, turnY((this.cross ? 1 : -1) * (hook ? 0.42 : big ? 0.4 : 0.25) * drive).multiply(wq(chest))); setWorld(neck, held); } // the head stays on the target
     let seam = 0.278 + 0.024 * press - 0.006 * snap; const height = -0.104 + 0.033 * press - 0.009 * snap;
     if (clasp) for (const A of b.arm) { // both shoulders roll forward, and the shorter reach counts for both
       const l = wp(A.up).sub(wp(A.sh)); setWorld(A.sh, swing(l, l.clone().addScaledVector(ahead, clasp * (A.k ? 0.132 : 0.078))).multiply(wq(A.sh)));
@@ -49,6 +49,8 @@ export class Fists {
       if (kick) { const g = this.guard; to.x += s * 0.03 * g; to.y -= (A.k ? 0.13 : 0.02) * g; to.z += (A.k ? 0.12 : -0.05) * g; } // the arms balance the leg
       to.x += ready * (0.008 * Math.sin(b.t * 1.7) + 0.009 * pace * Math.sin(beat)) + 0.019 * s * run; to.z += 0.026 * step * pace * ready + 0.068 * step * run; to.y += run * (-0.052 - 0.028 * step) - 0.013 * ready + 0.017 * s * ready;
       if (hook && lead) { to.x += 0.078 * this.coil + 0.078 * arc - 0.086 * sweep; to.y += 0.018 * arc - 0.022 * this.coil; to.z += 0.132 * d; }
+      if (big && lead) { to.x += s * 0.07 * this.coil; to.y += 0.07 * this.coil + 0.05 * arc - 0.03 * d; to.z += 0.09 * this.coil - 0.03 * d; } // drawn back past the ear, then over the top
+      if (rise && lead) { to.x += 0.02 * arc; to.y += -0.11 * this.coil - 0.15 * arc - 0.1 * d * d; to.z += 0.04 * this.coil + 0.06 * d; } // dips, and comes up under the chin
       if (clasp) to.lerp(V(s * 0.091, height - 0.009 - 0.014 * press, -seam + 0.005 + 0.009 * press), clasp);
       const dir = to.applyQuaternion(view).add(eye).sub(S), D = clamp(dir.length(), Math.abs(A.a - A.b) + 0.03, (A.a + A.b) * 0.994); dir.normalize();
       const pole = V(s * (take && lead ? 0.31 + clamp(take[3] * 3, -0.15, 0.9) * this.guard : 0.37), -1, 0.16).applyQuaternion(view); if (hook && lead) pole.lerp(V(1, -0.12, 0.23).applyQuaternion(view), clamp(sweep + 0.64 * this.coil, 0, 1)); if (clasp) pole.lerp(V(s, -0.07, 0.33).applyQuaternion(view), clasp);
@@ -56,6 +58,7 @@ export class Fists {
       for (const [bone, end, goal] of [[A.up, A.fore, elbow], [A.fore, A.hand, wrist]]) { const q = wq(bone), o = wp(bone), g = swing(wp(end).sub(o), goal.clone().sub(o)).multiply(q); setWorld(bone, q.slerp(g, w)); }
       // The fist turns over as it goes out, and the wrist stays straight behind the first two knuckles.
       const roll = -0.24 + 1.75 * d + 0.21 * back + 0.08 * cover, turn = (f, a) => basis(f, a).multiply(A.frame.clone().invert()).multiply(b.rest[A.s + 'Hand'].q), palm = turn(low, V(s * Math.sin(roll), -Math.cos(roll), 0).applyQuaternion(view)); palm.premultiply(swing(V(-s * 0.08, 0, s * 0.013).applyQuaternion(palm), low));
+      if (rise && lead) palm.slerp(turn(V(0, 0.92, -0.4).applyQuaternion(view), V(0, 0.35, 0.94).applyQuaternion(view)), clamp(d * 1.25 + 0.5 * this.coil, 0, 1)); // knuckles up, palm to her
       if (clasp) palm.slerp(turn(V(-s, 0.065 + 0.19 * press, -0.05 - 0.13 * press).applyQuaternion(view), V(0, -1, 0.04 + 0.23 * press).applyQuaternion(view)), lock);
       const e = palm.clone().multiply(wq(A.hand).invert()), k = low.dot(V(e.x, e.y, e.z)), tw = new THREE.Quaternion(low.x * k, low.y * k, low.z * k, e.w); if (tw.lengthSq() > 1e-6) { tw.normalize(); if (tw.w < 0) tw.set(-tw.x, -tw.y, -tw.z, -tw.w); setWorld(A.fore, Q().slerp(tw, 0.56 * w).multiply(wq(A.fore))); }
       setWorld(A.hand, wq(A.hand).slerp(palm, w));

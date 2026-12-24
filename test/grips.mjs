@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { boot } from './boot.mjs';
 export default async (a) => {
   const all = JSON.parse(readFileSync('public/guns/grips.json', 'utf8')), bad = [], out = [];
-  for (let i = 0; i < 67; i++) for (const h of ['left', 'right']) if (all[i]?.[h]?.length !== 26 || !all[i][h].every(Number.isFinite)) bad.push(`gun ${i} has no ${h} grip`);
+  for (let i = 0; i < 70; i++) for (const h of ['left', 'right']) if (all[i]?.[h]?.length !== 26 || !all[i][h].every(Number.isFinite)) bad.push(`gun ${i} has no ${h} grip`);
   const { run } = await boot(a);
   for (const i of [0, 1, 8, 20, 33, 48]) {
     const r = await run(`G.guns.equip(${i});for(let j=0;j<2000&&G.guns.now?.i!==${i};j++)await new Promise(r=>setTimeout(r,8));await sim(70);
